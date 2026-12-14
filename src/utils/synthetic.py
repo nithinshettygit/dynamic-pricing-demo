@@ -40,8 +40,9 @@ def make_synthetic_panel(cfg: dict[str, Any], n_products: int = 40, n_weeks: int
             price = round(base_p * level, 2)
             season = 1 + 0.25 * np.sin(2 * np.pi * (t % 52) / 52)
             units = int(rng.poisson(lam * season * (price / base_p) ** eps))
-            rows.append((f"ITEM_{i:03d}__CA_1", f"ITEM_{i:03d}", "CA_1", "CA", "HOUSEHOLD_1", "HOUSEHOLD",
-                         DEPT_CODES["HOUSEHOLD_1"], i % len(cats), cat["code"], cat["name"],
+            dept_id = f"{cat['code']}_1"
+            rows.append((f"ITEM_{i:03d}__CA_1", f"ITEM_{i:03d}", "CA_1", "CA", dept_id, cat["code"],
+                         DEPT_CODES[dept_id], i % len(cats), cat["code"], cat["name"],
                          f"SIM-{cat['code']}-{i:05d}", 11100 + t, w, units, price))
     clean = pd.DataFrame(rows, columns=["product_id", "item_id", "store_id", "state_id", "dept_id", "cat_id",
                                         "dept_code", "cat_code", "m5_category_code", "m5_category",

@@ -23,6 +23,17 @@ def data(cfg):
     return clean, weekly_calendar_features(cal)
 
 
+def test_synthetic_panel_uses_configured_foods_metadata():
+    cfg = {"taxonomy": {"categories": [{"code": "FOODS", "name": "M5 Foods"}]}}
+
+    clean, _ = make_synthetic_panel(cfg, n_products=1, n_weeks=1)
+
+    row = clean.iloc[0]
+    assert row["cat_id"] == "FOODS"
+    assert row["dept_id"] == "FOODS_1"
+    assert row["dept_code"] == 4
+
+
 def test_metrics():
     y, p = np.array([10, 0, 5.0]), np.array([8, 1, 5.0])
     assert mae(y, p) == pytest.approx(1.0) and rmse(y, p) == pytest.approx(np.sqrt(5 / 3))
