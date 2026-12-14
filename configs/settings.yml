@@ -75,6 +75,7 @@ synthetic_context:
   cost_ratio_by_category:
     HOBBIES: [0.50, 0.70]
     HOUSEHOLD: [0.55, 0.75]
+    FOODS: [0.50, 0.75]
   inventory_cover_weeks: [4, 16]
   competitor_price_sigma: 0.06
   price_ceiling_mult: 1.5

@@ -13,7 +13,7 @@ import pandas as pd
 
 from src.features.schema import DEPT_CODES
 
-TRUE_ELASTICITY = {"HOBBIES": -2.2, "HOUSEHOLD": -1.6}
+TRUE_ELASTICITY = {"HOBBIES": -2.2, "HOUSEHOLD": -1.6, "FOODS": -1.5}
 
 
 def make_synthetic_panel(cfg: dict[str, Any], n_products: int = 40, n_weeks: int = 130,
