@@ -1,146 +1,38 @@
+# M5 Scope and Synthetic Business Context
 
-This project uses the **M5 Walmart Forecasting dataset** from Zenodo.
+## M5 data and current scope
 
-Key data:
+M5 is the only dataset used by the current training and pricing pipeline. The source data provides sales, selling prices, calendar fields, and real M5 item/store/category identifiers. It does not provide unit cost, inventory on hand, or competitor prices.
 
-- Historical daily unit sales.
-- 30,490 store-item combinations.
-- 10 stores across 3 states.
-- Product categories, departments, and item identifiers.
-- Store calendars with holidays and SNAP events.
-- Weekly selling prices.
+The current configuration selects store `CA_1`, source categories `FOODS`, `HOBBIES`, and `HOUSEHOLD`, and products with at least 78 weeks. M5 rows are aggregated from daily sales to weekly `units`, joined with weekly `sell_price`, then cleaned into the product-week panel.
 
-The project initially uses:
+## Simulated taxonomy
 
-- Store: `CA_1`
-- Categories: `HOBBIES` and `HOUSEHOLD`
-- United States dollars
-- 78 weeks minimum per product
+The project adds a deterministic, seeded taxonomy for the proof of concept:
 
-This is not original rehabilitation or retail-domain data. HOBBIES and HOUSEHOLD records receive simulated category labels for testing the workflow.
+- `cat_code`: numeric index into the configured simulated taxonomy.
+- `m5_category_code` and `m5_category`: simulated category code/name.
+- `simulated_sku`: generated identifier, not a real external SKU.
 
-## Preprocessing Performed
+These labels are assigned deterministically from the item ID and project seed. They are **not a faithful mapping from each real M5 product to a business taxonomy** and must not be interpreted as product ground truth. The original source `cat_id` and `dept_id` remain available separately.
 
-### 1. Dataset Acquisition
+## Synthetic business context
 
-- Downloaded the M5 ZIP archive.
-- Verified it using the MD5 checksum.
-- Extracted:
-  - `sales_train_evaluation.csv`
-  - `calendar.csv`
-  - `sell_prices.csv`
+`src/data/synthetic_context.py` generates the per-product business values used in recommendation and backtesting. They are seeded assumptions, not M5 observations:
 
-### 2. Daily-to-Weekly Conversion
+- `synthetic_unit_cost`: derived from reference price and the configured category cost-ratio range.
+- `synthetic_inventory_on_hand`: derived from training-period mean weekly demand and a sampled cover period.
+- `synthetic_competitor_price`: generated around the reference price.
+- `synthetic_price_floor` and `synthetic_price_ceiling`: generated cost/reference-price guardrails.
+- `reference_price`, `train_mean_weekly_units`, `context_basis`, synthetic seed and provenance flags, and a simulated display name.
 
-- Aggregated daily sales into 7-day sales units.
-- Converted calendar `d_*` columns into `week_start`.
-- Matched selling prices by store, item, and week.
-- Marked weeks with no recorded price as `has_price=False`.
+The configured cost-ratio ranges by **simulated taxonomy label** are HOBBIES `[0.50, 0.70]`, HOUSEHOLD `[0.55, 0.75]`, and FOODS `[0.50, 0.75]`; other labels use the default `[0.50, 0.75]`. The price floor/ceiling multipliers and inventory/competitor assumptions are in `configs/settings.yml`.
 
-### 3. Product Scope Filtering
+The separate offline demo in `src/utils/synthetic.py` generates fully synthetic product-week sales and prices with known elasticities. It is for tests and demonstrations only; its FOODS elasticity assumption (`-1.5`) is not an estimate from real M5 data.
 
-The project selected:
+## Use and limitations
 
-- Only store `CA_1`.
-- Only `HOBBIES` and `HOUSEHOLD`.
-- Products with at least 78 complete weeks.
-
-Rows were removed only for:
-
-- Missing prices.
-- Partial calendar weeks.
-- Negative sales.
-- Non-positive prices.
-- Series shorter than 78 weeks.
-
-### 4. Leakage-Safe Feature Creation
-
-All historical features use prior observations only.
-
-Examples include:
-
-- Lagged sales.
-- Rolling sales averages.
-- Previous week demand.
-- Previous price.
-- Maximum and average historical price.
-- Calendar events.
-- SNAP indicators.
-- Seasonal values.
-
-Price and sales values from the prediction target week were never used to calculate historical features.
-
-### 5. Chronological Dataset Splits
-
-Data was divided chronologically:
-
-- 70% training.
-- 15% validation.
-- 15% testing.
-
-The test period was never used for model selection.
-
-### 6. Demand Modeling
-
-Two models were trained:
-
-- XGBoost
-- LightGBM
-
-Both use Poisson-style demand modeling. Higher predicted demand or lower price does not override monotonic price behavior: configured monotonic constraints prevent higher prices from raising predicted demand.
-
-Validation WAPE selected the final model.
-
-### 7. Elasticity Estimation
-
-The project estimated:
-
-- Product-level elasticity.
-- Category pooled elasticity.
-- Global fallback elasticity.
-- Conservative default elasticity.
-
-Elasticity is estimated from observational sales and price data. It is not treated as a causal effect.
-
-Insufficient price variation produces a category, global, or default fallback.
-
-### 8. Synthetic Business Context
-
-M5 provides sales, prices, and calendar information but no actual:
-
-- Cost
-- Inventory
-- Competitor price
-- Profit margin
-
-The project generated synthetic values using a fixed seed:
-
-- Unit cost.
-- Inventory on hand.
-- Competitor price.
-- Price floor.
-- Price ceiling.
-
-These values are clearly labeled `synthetic_*` and are not treated as real business data.
-
-### 9. Model Export
-
-The bundle contains:
-
-- Trained demand model.
-- Elasticity estimates.
-- Product state.
-- Synthetic product context.
-- Feature schema.
-- Metrics.
-- Configuration snapshot.
-- Optional backtest summary.
-
-## Important Limitations
-
-- M5 demand and prices are real public data.
-- Costs and inventory are synthetic.
-- Taxonomy labels are simulated.
-- Elasticity measures association, not causality.
-- Backtest profit is counterfactual rather than observed.
-- The system should be used for analysis and decision support, not automatic real-price changes.
+- Do not present synthetic cost, stock, competitor, taxonomy, floor, or ceiling values as observed business data.
+- Elasticity estimated from M5 is an observational association, not causal evidence.
+- Backtested price/revenue/profit changes are counterfactual estimates under the synthetic inputs and model assumptions.
+- The project is decision support. Human review is required; it does not push prices to a live system.

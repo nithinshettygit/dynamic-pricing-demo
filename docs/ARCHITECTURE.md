@@ -1,8 +1,8 @@
 # Architecture and Interfaces
 
 ## Two-plane design
-**Training plane (Google Colab, Drive-backed):** notebooks 01-07 call reusable code in `src/`; outputs land in `data/` and `artifacts/` on Drive.
-**Serving plane (local, no retraining, no Colab):** loads an exported artifact bundle + `settings.yml` + product context -> FastAPI + Streamlit + PostgreSQL history.
+**Training plane (Google Colab, Drive-backed):** notebooks 01-07 call reusable code in `src/`; outputs land in `data/` and `artifacts/` on Drive. M5 is the training source; the UCI section in notebook 01 is optional and not used by the M5 pipeline.
+**Serving plane (local, no retraining, no Colab):** loads the exported active artifact bundle + `settings.yml` + product context -> FastAPI + Streamlit. It can run directly in a Python environment without Docker; recommendation history uses SQLite locally and PostgreSQL is optional.
 
 ## Artifact bundle (contract between planes)
 ```
@@ -23,7 +23,7 @@ Missing/invalid bundle -> API returns a structured 503 `MODEL_ARTIFACT_UNAVAILAB
 - `src/models`: `DemandModel.predict(features: DataFrame) -> np.ndarray`; baselines + XGBoost + LightGBM; `ElasticityEstimator.fit/summary`.
 - `src/optimization`: `PriceOptimizer.recommend(product_ctx, constraints) -> Recommendation` (candidate grid + SciPy refinement; margin floor, max change, floor/ceiling, competitor band, inventory cap; returns explanation + constraint-violation flags).
 - `src/evaluation`: chronological backtest of static vs rule-based vs ML pricing; sensitivity analysis. All uplift labelled **counterfactual estimate**.
-- `src/services`: service layer used by `api/` and `dashboard/`; repository for PostgreSQL history; approval workflow (`pending -> approved|rejected`). Nothing pushes prices anywhere.
+- `src/services`: service layer used by `api/` and `dashboard/`; repository for SQLite or PostgreSQL history; approval workflow (`pending -> approved|rejected`). Nothing pushes prices anywhere.
 
 ## Leakage and causality rules
 1. Chronological train/val/test; lag/rolling features computed with shift; scalers fit on train only.
@@ -31,7 +31,7 @@ Missing/invalid bundle -> API returns a structured 503 `MODEL_ARTIFACT_UNAVAILAB
 3. Any counterfactual revenue/profit statement carries its assumption set (synthetic cost, inventory, price-response).
 
 ## Implementation status
-All phases are implemented (see README). Phase plan below kept for reference.
+All phases are implemented (see README). Current configured M5 scope is store `CA_1`, categories `FOODS`, `HOBBIES`, and `HOUSEHOLD`, with a 78-week minimum. Notebook visualization cells provide review plots for cleaning retention, feature completeness, model accuracy, elasticity, backtest sensitivity, and an example recommendation.
 
 ## Phase plan
-1 Ingestion + validation (this delivery) -> 2 cleaning/EDA + taxonomy -> 3 features + synthetic context -> 4 demand models -> 5 elasticity -> 6 optimizer + backtest -> 7 evaluation/export -> 8 API -> 9 dashboard + Docker/Postgres/MLflow -> 10 optional bandit sim.
+1 Ingestion + validation (this delivery) -> 2 cleaning/EDA + taxonomy -> 3 features + synthetic context -> 4 demand models -> 5 elasticity -> 6 optimizer + backtest -> 7 evaluation/export -> 8 API -> 9 dashboard + local SQLite (optional Docker/Postgres/MLflow) -> 10 optional bandit sim.

@@ -12,6 +12,8 @@
 - `docs/` — Architecture and dataset documentation.
 - `.venv/` — Local Python virtual environment.
 
+The current M5 scope is store `CA_1`, source categories `FOODS`, `HOBBIES`, and `HOUSEHOLD`, and a 78-week minimum per product. Project taxonomy names/SKUs and business cost/inventory/competitor context are synthetic, not source M5 fields.
+
 ## Core Source Folders
 
 - `src/data/`
@@ -53,7 +55,7 @@
   - `errors.py`: Defines application error types.
 
 - `src/utils/`
-  - `synthetic.py`: Generates offline demo data.
+  - `synthetic.py`: Generates offline demo data with known elasticities; not the M5 training data.
   - `tracking.py`: Optional MLflow integration.
   - `jsonutil.py`: Converts results into JSON-compatible values.
   - `logging_utils.py`: Configures logging.
@@ -70,6 +72,7 @@
 ## Notebooks
 
 - `01`: Acquire and validate M5 data.
+- Notebook 1's UCI ingestion/validation section is optional and is not used by the current M5 training pipeline.
 - `02`: Clean data and explore patterns.
 - `03`: Create demand features.
 - `04`: Train and compare models.
@@ -77,10 +80,15 @@
 - `06`: Optimize prices and backtest.
 - `07`: Evaluate and export the model bundle.
 
+Notebooks 2–7 include visual comparisons for cleaning retention, feature completeness, model accuracy, elasticity diagnostics, backtest sensitivity, and an example recommendation. Newly added cells must be run in Colab to capture their outputs.
+
 ## Configuration and Generated Files
 
 - `configs/settings.yml`: Central project configuration.
 - `README.md`: Setup, workflow, API, and methodology.
+- `docs/dataset-overview.md`: Source files, columns, generated fields, and model feature groups.
+- `docs/error-metrics.md`: Definitions and interpretation of demand forecast error scores.
+- `docs/dynamic-pricing-project-report.html`: Detailed project and active-bundle report.
 - `docker-compose.yml`: Runs API, dashboard, PostgreSQL, and optional MLflow.
 - `requirements.txt`: Python dependencies.
 - `artifacts/models/latest.txt`: Points to the active model version.

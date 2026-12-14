@@ -1,31 +1,40 @@
-Start the app locally: run docker compose up --build. Check http://localhost:8000/health, API docs at http://localhost:8000/docs, and the dashboard at http://localhost:8501.
+Local run with the exported M5 model (PowerShell; no Docker required)
 
+1. Copy the model version folder exported from Colab into:
+   artifacts\models\<version>\
+   Set artifacts\models\latest.txt to the exact version folder name.
 
+2. Create and activate the serving environment:
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements-serving.txt
 
-docker compose up -d
+3. Start the API and dashboard in separate PowerShell terminals
+   (activate .venv in each terminal):
+   uvicorn api.main:app --reload
+   streamlit run dashboard/app.py
 
+   Dashboard: http://localhost:8501
+   API docs:  http://localhost:8000/docs
+   Health:    http://localhost:8000/health
 
-.\.venv\Scripts\Activate.ps1
+Recommendation history uses SQLite when PostgreSQL is unavailable. Docker
+Compose is optional; use docker compose up --build if PostgreSQL is required.
 
+Training on Colab
 
-python -m src.pipeline --stage demo
+- Run notebooks 01-07 in order.
+- Notebook 1's UCI section is optional for M5-only training.
+- Download the bundle from Notebook 7 and place it under artifacts\models.
+- Notebooks 2-7 include additional visualization cells; run them after the
+  corresponding report/data cells to view their plots.
 
+Optional synthetic demo only (not the M5-trained model):
+   python -m src.pipeline --stage demo
 
-uvicorn api.main:app --reload
+Optional local training from real M5 data:
+   python -m src.data.m5_ingestion --config configs/settings.yml
+   python -m src.pipeline --stage all
 
-or: uvicorn api.main:app --reload --port 8080
-
-
-streamlit run dashboard/app.py
-
-python -m pytest -q
-
-
-
-
-real-data:
-
-python -m src.data.m5_ingestion --config configs/settings.yml
-
-
-python -m src.pipeline --stage all
+Tests:
+   python -m pytest -q

@@ -1,13 +1,22 @@
-14/12/2026
+# Model Conclusions — Active M5 Bundle
 
-### **Key findings from Notebooks 04 and 05 – Numerical evidence**
+Snapshot source: `artifacts/models/latest.txt` -> `v20261214122027_38d6ec5`, exported 2026-12-14. The bundle records LightGBM as the selected model, with the current configured scope (`CA_1`, FOODS/HOBBIES/HOUSEHOLD), 2,967 products, and 277 weekly periods. The evaluation metrics below are from this bundle's metadata, not necessarily from older top-level report files in `artifacts/metrics/`.
 
-1\. **Demand forecasting improved:** LightGBM achieved **35.08% validation WAPE** and **33.61% test WAPE**, compared with the Moving Average baseline's **36.42% test WAPE**. This demonstrates better demand prediction than the baseline.
+## Forecast results
 
-2\. **Consistent category performance:** LightGBM achieved test WAPE of **33.10% for FOODS, 34.10% for HOBBIES, and 33.64% for HOUSEHOLD**, showing relatively consistent forecasting performance across categories.
+1. **Selected model:** LightGBM was selected using validation WAPE. Aggregate WAPE was **31.15% train**, **35.08% validation**, and **33.61% test**.
 
-3\. **Limited product-level price information:** Out of **2,967 products**, only **576 (19.4%)** had sufficient historical price variation. The estimation process used **418 product-shrunk estimates** and **2,549 category-pooled estimates**.
+2. **Category test WAPE:** **33.10% FOODS**, **34.10% HOBBIES**, and **33.64% HOUSEHOLD**. Category results are similar, with HOBBIES somewhat higher error.
 
-4\. **Demand is negatively associated with price:** Overall median elasticity was **-0.874**. Category medians were FOODS **-0.874**, HOBBIES **-1.086**, and HOUSEHOLD **-0.753**. However, **2,786 estimates were low-confidence**, highlighting the limitations of historical price data.
+## Elasticity diagnostics
 
-**Overall result:** The notebooks demonstrate that ML models can improve demand forecasting and estimate price sensitivity, but sparse price variation and low-confidence elasticity estimates mean further validation is needed before making reliable pricing decisions.
+3. **Price variation:** **649 of 2,967 products** met the estimator's sufficient-variation diagnostic. The bundle contains **464 product-shrunk** and **2,503 category-pooled** final estimates.
+
+4. **Observed association:** Median final elasticity was **-0.916 overall**; category medians were **-0.916 FOODS**, **-1.162 HOBBIES**, and **-0.775 HOUSEHOLD**. **2,733 estimates are low-confidence** and 234 are medium-confidence. These are observational associations, not causal effects.
+
+## Pricing and deployment interpretation
+
+5. In the bundled backtest, ML vs. static is **+13.46% revenue** (95% interval: +12.49% to +14.37%) and **+32.66% profit** (95% interval: +31.19% to +33.99%). These are **counterfactual estimates** based on synthetic costs, inventory, competitor prices, and modeled demand—not observed business gains.
+6. This is a decision-support POC only. Replace synthetic context with validated business inputs and test pricing policies experimentally before commercial use. Recommendations still require human approval.
+
+Notebook visualization cells added after this bundle was exported should be rerun in Colab to capture current plots and outputs. Older per-stage files in `artifacts/metrics/` may reflect an earlier scope; use the active bundle metadata and bundled backtest for the figures above.

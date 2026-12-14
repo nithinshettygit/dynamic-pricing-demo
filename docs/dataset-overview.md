@@ -35,12 +35,20 @@ The cleaned output is `data/processed/m5_clean.parquet`.
 
 Supporting price-state columns `prev_price`, `ref_price` (previous 26-week median), and `max_price_52` (previous 52-week maximum) are also created. Historical features use prior weeks to avoid leakage. The complete feature table is written to `data/features/m5_features.parquet`.
 
-M5 has no real cost, inventory, or competitor-price columns. [`generate_business_context`](../src/data/synthetic_context.py) adds clearly labelled fields such as `synthetic_unit_cost`, `synthetic_inventory_on_hand`, `synthetic_competitor_price`, `synthetic_price_floor`, and `synthetic_price_ceiling`; it writes `data/processed/synthetic_business_context.parquet`. The synthetic FOODS assumptions are a cost ratio of 0.50–0.75 and elasticity of -1.5. Price-response estimates are observational, not causal.
+M5 has no real cost, inventory, or competitor-price columns. [`generate_business_context`](../src/data/synthetic_context.py) adds clearly labelled fields such as `synthetic_unit_cost`, `synthetic_inventory_on_hand`, `synthetic_competitor_price`, `synthetic_price_floor`, and `synthetic_price_ceiling`; it writes `data/processed/synthetic_business_context.parquet`. The synthetic **FOODS taxonomy-label** cost-ratio assumption is 0.50–0.75; the offline demo uses a known FOODS elasticity of -1.5. Neither is an empirical estimate from M5. M5 price-response estimates are observational, not causal.
 
 The context output also includes `reference_price`, `train_mean_weekly_units`, `context_basis`, `is_synthetic_business_context`, `is_simulated_mapping`, `synthetic_seed`, and `simulated_name`. All business-context values are generated, not measured from M5.
+
+## UCI Online Retail II (optional validation)
+
+The download is a ZIP containing a workbook with invoice-line records and canonical fields `Invoice`, `StockCode`, `Description`, `Quantity`, `InvoiceDate`, `Price`, `Customer ID`, and `Country`. Ingestion normalizes legacy column aliases, combines workbook sheets, and adds `SourceSheet`. The data remains in GBP. This separate validation path does not feed the M5 training/pricing pipeline; Notebook 1's UCI section can be skipped for an M5-only run.
+
+## Olist (not currently integrated)
+
+Olist is listed as a possible manual secondary validation source, but this repository has no Olist ingestion, cleaning, or feature generation. No Olist-derived columns are added.
 
 ## Synthetic demo data
 
 Tests and the offline demo can generate a product-week panel directly in [`make_synthetic_panel`](../src/utils/synthetic.py), without source CSVs. Its columns are `product_id`, `item_id`, `store_id`, `state_id`, `dept_id`, `cat_id`, `dept_code`, `cat_code`, `m5_category_code`, `m5_category`, `simulated_sku`, `wm_yr_wk`, `week_start`, `units`, and `price`. The business-context fields above are generated separately. This data is for software testing and demonstration—not observed retail evidence.
 
-For source selection, see the [dataset settings](../configs/settings.yml) and [dataset strategy](./DATASET_STRATEGY.md).
+For source selection, see the [dataset settings](../configs/settings.yml) and [dataset strategy](./DATASET_STRATEGY.md). The active model's evaluation snapshot is in [model conclusions](./model-conclusions.md).

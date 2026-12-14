@@ -189,10 +189,10 @@
         <h1>Dynamic Pricing Engine - End-to-End Technical Report</h1>
         <p class="subtitle">M5 Walmart demand forecasting, price elasticity, constrained optimization, FastAPI, and Streamlit</p>
         <div class="badge-row">
-          <span class="badge">POC Complete</span>
-          <span class="badge">Local Execution</span>
-          <span class="badge">Active bundle v20261213154339_302a6d3</span>
-          <span class="badge">Report basis: 2026-12-13</span>
+          <span class="badge">Decision-support POC</span>
+          <span class="badge">Local serving: Python or optional Docker</span>
+          <span class="badge">Active bundle v20261214122027_38d6ec5</span>
+          <span class="badge">Report basis: 2026-12-14</span>
         </div>
       </header>
 
@@ -205,10 +205,10 @@
       <section id="summary">
         <h2>1. Executive Summary</h2>
         <div class="grid grid-4">
-          <div class="metric"><strong>1,574</strong><span>eligible M5 products</span></div>
+          <div class="metric"><strong>2,967</strong><span>eligible M5 products</span></div>
           <div class="metric"><strong>277</strong><span>weeks in the complete dataset</span></div>
-          <div class="metric"><strong>37.48%</strong><span>XGBoost test WAPE</span></div>
-          <div class="metric"><strong>185</strong><span>products with sufficient price variation</span></div>
+          <div class="metric"><strong>33.61%</strong><span>LightGBM test WAPE</span></div>
+          <div class="metric"><strong>649</strong><span>products with sufficient price variation</span></div>
         </div>
         <div class="grid grid-2" style="margin-top:14px">
           <div class="card">
@@ -216,9 +216,8 @@
             <p>The project estimates weekly product demand, quantifies price-response behavior, proposes constrained
               prices, compares counterfactual pricing strategies, and exposes recommendations through human-reviewed
               API and dashboard workflows.</p>
-            <p>The active selected model is XGBoost. It provides modestly better aggregate demand accuracy than the
-              moving-average baseline, but approximately 37.48% test WAPE is not precise enough for autonomous
-              commercial pricing.</p>
+            <p>The active bundle is <code>v20261214122027_38d6ec5</code>, with LightGBM selected on validation WAPE.
+              Its 33.61% test WAPE supports a forecasting proof of concept, not autonomous commercial pricing.</p>
           </div>
           <div class="card">
             <h3>Current assessment</h3>
@@ -235,9 +234,9 @@
         <h2>2. Dataset and Real-versus-Synthetic Boundaries</h2>
         <h3>Primary dataset: M5 Walmart Forecasting</h3>
         <p>M5 contains daily unit sales, 30,490 store-item combinations, 10 stores, calendar events, SNAP indicators,
-          product categories/departments, and weekly selling prices. This project initially used store <code>CA_1</code>,
-          categories <code>HOBBIES</code> and <code>HOUSEHOLD</code>, USD currency, and at least 78 complete weeks per
-          product.</p>
+          product categories/departments, and weekly selling prices. The active bundle uses store <code>CA_1</code>,
+          source categories <code>FOODS</code>, <code>HOBBIES</code>, and <code>HOUSEHOLD</code>, USD currency, and at
+          least 78 complete weeks per product. The active model contains 2,967 products.</p>
 
         <table>
           <thead><tr><th>Data element</th><th>Origin</th><th>Project use</th><th>Limitation</th></tr></thead>
@@ -245,7 +244,7 @@
             <tr><td>Daily unit sales</td><td>Real M5 public data</td><td>Weekly demand targets and feature history</td><td>Public Walmart retail, not necessarily the final business market</td></tr>
             <tr><td>Weekly sell price</td><td>Real M5 public data</td><td>Elasticity and price features</td><td>Price changes often reflect promotions or markdowns</td></tr>
             <tr><td>Calendar and events</td><td>Real M5 calendar</td><td>Seasonality and event controls</td><td>US calendar conventions</td></tr>
-            <tr><td>Store/item/category</td><td>Real M5 identifiers</td><td>Initial scope and category grouping</td><td>Not real external SKUs or validated domain taxonomy</td></tr>
+            <tr><td>Store/item/category</td><td>Real M5 identifiers</td><td>Filter source scope to CA_1 and three M5 categories</td><td>Project taxonomy/SKU labels are simulated, not external SKUs</td></tr>
             <tr><td>Unit cost</td><td>Synthetic, seeded</td><td>Margin, floor, and profit counterfactual</td><td>Not procurement or accounting truth</td></tr>
             <tr><td>Inventory</td><td>Synthetic, seeded</td><td>Stockout and replenishment simulation</td><td>Not observed on-hand quantity</td></tr>
             <tr><td>Competitor price</td><td>Synthetic, seeded</td><td>Competitor-band constraint</td><td>Not real market evidence</td></tr>
@@ -255,10 +254,12 @@
         </table>
 
         <div class="grid grid-3">
-          <div class="card"><h3>Scope</h3><p>Store <code>CA_1</code>; HOBBIES and HOUSEHOLD; 78-week minimum.</p></div>
-          <div class="card"><h3>Coverage</h3><p>Clean panel runs from 2011-01-29 to 2016-05-14.</p></div>
-          <div class="card"><h3>Secondary dataset</h3><p>UCI Online Retail II exists in the project design but is not merged row-wise with M5.</p></div>
+          <div class="card"><h3>Scope</h3><p>Store <code>CA_1</code>; FOODS, HOBBIES, HOUSEHOLD; 78-week minimum.</p></div>
+          <div class="card"><h3>Coverage</h3><p>277 weekly periods, 2011-01-29 to 2016-05-14; forecast week starts 2016-05-21.</p></div>
+          <div class="card"><h3>Other datasets</h3><p>UCI validation is optional and not used for M5 training. Olist has no implemented ingestion pipeline.</p></div>
         </div>
+        <p>Source CSV roles, transformed columns, engineered features, and synthetic-context fields are documented in
+          <code>docs/dataset-overview.md</code>.</p>
       </section>
 
       <section id="flow">
@@ -304,7 +305,7 @@
         </details>
         <details open>
           <summary>2. Scope and cleaning</summary>
-          <p>The cleaning stage filters store CA_1 and HOBBIES/HOUSEHOLD. It removes prelaunch no-price rows,
+          <p>The cleaning stage filters store CA_1 and FOODS/HOBBIES/HOUSEHOLD. It removes prelaunch no-price rows,
             partial weeks, negative units, non-positive prices, and series shorter than the configured 78-week minimum.</p>
         </details>
         <details open>
@@ -335,49 +336,56 @@
       <section id="demand">
         <h2>5. Demand Modeling and Results</h2>
         <div class="chart">
-          <strong>Test WAPE comparison</strong>
+          <strong>Active-bundle LightGBM WAPE by split</strong>
           <div class="bars">
-            <div class="bar-row"><span>Moving average</span><div class="bar-track"><div class="bar" style="width:86.1%"></div></div><b>38.74%</b></div>
-            <div class="bar-row"><span>XGBoost</span><div class="bar-track"><div class="bar green" style="width:83.3%"></div></div><b>37.48%</b></div>
-            <div class="bar-row"><span>LightGBM</span><div class="bar-track"><div class="bar" style="width:83.13%"></div></div><b>37.41%</b></div>
+            <div class="bar-row"><span>Train</span><div class="bar-track"><div class="bar" style="width:89%"></div></div><b>31.15%</b></div>
+            <div class="bar-row"><span>Validation</span><div class="bar-track"><div class="bar" style="width:100%"></div></div><b>35.08%</b></div>
+            <div class="bar-row"><span>Test</span><div class="bar-track"><div class="bar green" style="width:95.8%"></div></div><b>33.61%</b></div>
           </div>
-          <p class="small">Source: 04_demand_metrics.json, test split. WAPE = sum absolute errors / sum actual units.</p>
+          <p class="small">Source: active bundle metadata.json. WAPE = sum absolute errors / sum actual units.</p>
         </div>
 
         <table>
-          <thead><tr><th>Model</th><th>Train WAPE</th><th>Validation WAPE</th><th>Test WAPE</th><th>Test MAE</th><th>Test RMSE</th></tr></thead>
+          <thead><tr><th>Active model</th><th>Train WAPE</th><th>Validation WAPE</th><th>Test WAPE</th><th>Test MAE</th><th>Test RMSE</th></tr></thead>
           <tbody>
-            <tr><td>Moving average</td><td>41.89%</td><td>40.69%</td><td>38.74%</td><td>2.601</td><td>5.083</td></tr>
-            <tr><td>XGBoost</td><td>37.54%</td><td>38.97%</td><td>37.48%</td><td>2.517</td><td>4.905</td></tr>
-            <tr><td>LightGBM</td><td>37.81%</td><td>38.996%</td><td>37.408%</td><td>2.512</td><td>4.899</td></tr>
+            <tr><td>LightGBM</td><td>31.15%</td><td>35.08%</td><td>33.61%</td><td>3.438</td><td>7.416</td></tr>
+          </tbody>
+        </table>
+
+        <table>
+          <thead><tr><th>Category</th><th>Test WAPE</th><th>Test rows</th></tr></thead>
+          <tbody>
+            <tr><td>FOODS</td><td>33.10%</td><td>41,118</td></tr>
+            <tr><td>HOBBIES</td><td>34.10%</td><td>41,034</td></tr>
+            <tr><td>HOUSEHOLD</td><td>33.64%</td><td>42,462</td></tr>
           </tbody>
         </table>
 
         <div class="grid grid-3">
-          <div class="card"><h3>Baseline</h3><p>Moving average remains a simple, interpretable reference and is close to the gradient-boosted models.</p></div>
-          <div class="card"><h3>Selected model</h3><p>XGBoost is selected as the active serving model according to project validation WAPE selection.</p></div>
-          <div class="card"><h3>Interpretation</h3><p>A 37.48% test WAPE demonstrates a working forecasting POC, but not precise enough for confident inventory or revenue commitments.</p></div>
+          <div class="card"><h3>Selected model</h3><p>LightGBM is the active serving model selected by validation WAPE.</p></div>
+          <div class="card"><h3>Category view</h3><p>Test WAPE is similar across FOODS, HOBBIES, and HOUSEHOLD in this bundle.</p></div>
+          <div class="card"><h3>Interpretation</h3><p>33.61% test WAPE demonstrates a working forecast, but is not precise enough for autonomous commercial pricing.</p></div>
         </div>
       </section>
 
       <section id="elasticity">
         <h2>6. Elasticity and Confidence</h2>
         <div class="grid grid-4">
-          <div class="metric"><strong>1,574</strong><span>products analyzed</span></div>
-          <div class="metric"><strong>185</strong><span>sufficient price variation</span></div>
-          <div class="metric"><strong>1,463</strong><span>category-pooled estimates</span></div>
-          <div class="metric"><strong>111</strong><span>product-shrunk estimates</span></div>
+          <div class="metric"><strong>2,967</strong><span>products analyzed</span></div>
+          <div class="metric"><strong>649</strong><span>sufficient price variation</span></div>
+          <div class="metric"><strong>2,503</strong><span>category-pooled estimates</span></div>
+          <div class="metric"><strong>464</strong><span>product-shrunk estimates</span></div>
         </div>
 
         <div class="grid grid-2" style="margin-top:14px">
           <div class="card">
             <h3>Active elasticity summary</h3>
             <ul>
-              <li><strong>Median elasticity:</strong> -0.6628</li>
-              <li><strong>HOBBIES median:</strong> -0.6937</li>
-              <li><strong>HOUSEHOLD median:</strong> -0.4117</li>
-              <li><strong>Low confidence:</strong> 1,520 products</li>
-              <li><strong>Medium confidence:</strong> 54 products</li>
+              <li><strong>Median elasticity:</strong> -0.916</li>
+              <li><strong>FOODS median:</strong> -0.916</li>
+              <li><strong>HOBBIES median:</strong> -1.162</li>
+              <li><strong>HOUSEHOLD median:</strong> -0.775</li>
+              <li><strong>Low / medium confidence:</strong> 2,733 / 234 products</li>
             </ul>
           </div>
           <div class="card">
@@ -403,20 +411,21 @@
         <div class="chart">
           <strong>Counterfactual scenario comparison</strong>
           <div class="bars">
-            <div class="bar-row"><span>Static revenue</span><div class="bar-track"><div class="bar" style="width:81.7%"></div></div><b>$1.552M</b></div>
-            <div class="bar-row"><span>Rule revenue</span><div class="bar-track"><div class="bar" style="width:83.6%"></div></div><b>$1.587M</b></div>
-            <div class="bar-row"><span>ML revenue</span><div class="bar-track"><div class="bar green" style="width:95%"></div></div><b>$1.803M</b></div>
-            <div class="bar-row"><span>Static profit</span><div class="bar-track"><div class="bar" style="width:31.1%"></div></div><b>$0.590M</b></div>
-            <div class="bar-row"><span>Rule profit</span><div class="bar-track"><div class="bar" style="width:30.7%"></div></div><b>$0.583M</b></div>
-            <div class="bar-row"><span>ML profit</span><div class="bar-track"><div class="bar green" style="width:43.2%"></div></div><b>$0.820M</b></div>
+            <div class="bar-row"><span>Static revenue</span><div class="bar-track"><div class="bar" style="width:88.1%"></div></div><b>$3.588M</b></div>
+            <div class="bar-row"><span>Rule revenue</span><div class="bar-track"><div class="bar" style="width:92.3%"></div></div><b>$3.761M</b></div>
+            <div class="bar-row"><span>ML revenue</span><div class="bar-track"><div class="bar green" style="width:100%"></div></div><b>$4.071M</b></div>
+            <div class="bar-row"><span>Static profit</span><div class="bar-track"><div class="bar" style="width:75.4%"></div></div><b>$1.375M</b></div>
+            <div class="bar-row"><span>Rule profit</span><div class="bar-track"><div class="bar" style="width:75.4%"></div></div><b>$1.374M</b></div>
+            <div class="bar-row"><span>ML profit</span><div class="bar-track"><div class="bar green" style="width:100%"></div></div><b>$1.824M</b></div>
           </div>
-          <p class="small">Source: 06_backtest_summary.json · test period 2015-08-01 to 2016-05-14.</p>
+          <p class="small">Source: backtest_summary.json in the active model bundle · test period 2015-08-01 to 2016-05-14. Counterfactual under synthetic business context.</p>
         </div>
 
-        <div class="grid grid-3">
-          <div class="metric"><strong>+16.17%</strong><span>ML vs static revenue</span></div>
-          <div class="metric"><strong>+39.09%</strong><span>ML vs static profit</span></div>
-          <div class="metric"><strong>+15.4 to +17.0%</strong><span>95% revenue uplift CI</span></div>
+        <div class="grid grid-4">
+          <div class="metric"><strong>+13.46%</strong><span>ML vs static revenue</span></div>
+          <div class="metric"><strong>+32.66%</strong><span>ML vs static profit</span></div>
+          <div class="metric"><strong>+12.49 to +14.37%</strong><span>95% revenue uplift interval</span></div>
+          <div class="metric"><strong>+31.19 to +33.99%</strong><span>95% profit uplift interval</span></div>
         </div>
 
         <h3>Optimization constraints</h3>
@@ -425,7 +434,8 @@
           <tbody>
             <tr><td>Minimum margin</td><td><code>(price - cost) / price >= minimum margin</code></td></tr>
             <tr><td>Maximum change</td><td>Absolute price move limited to configured percentage</td></tr>
-            <tr><td>Floor/ceiling</td><td>Cost floor and reference-price ceiling remain feasible</td></tr>
+            <tr><td>Floor/ceiling</td><td>Generated product floor and reference-price ceiling are combined with other bounds</td></tr>
+            <tr><td>MAP</td><td>No Minimum Advertised Price (MAP) rule or universal absolute price floor is configured; the product floor and cost-based margin constraint are synthetic/business-input guardrails.</td></tr>
             <tr><td>Competitor band</td><td>Price stays within competitor-relative percentage band</td></tr>
             <tr><td>Inventory</td><td>Weekly sales are capped when inventory is insufficient</td></tr>
             <tr><td>Candidate search</td><td>41-point grid plus SciPy bounded refinement</td></tr>
@@ -441,9 +451,9 @@
           <li><strong>Sensitivity:</strong> 27 combinations across cost, inventory, and demand-response multipliers.</li>
         </ul>
         <div class="callout warning">
-          <strong>Strong uplift is assumption-dependent:</strong> observed revenue was $1.841M and synthetic-cost
-          observed-reference profit was $688,267. The larger ML profit scenario is generated from synthetic business
-          context and cannot be interpreted as guaranteed real earnings.
+          <strong>These are not observed gains:</strong> scenario demand, revenue, and profit are model-based
+          counterfactual estimates. Cost, inventory, and competitor price are synthetic; uplift cannot be interpreted
+          as guaranteed real earnings.
         </div>
       </section>
 
@@ -482,35 +492,40 @@
               <li>Local SQLite history</li>
               <li>FastAPI/Uvicorn API server</li>
               <li>Streamlit dashboard</li>
-              <li>Docker/Compose for API, dashboard, and PostgreSQL</li>
+              <li>Run API and dashboard directly in Python; Docker Compose/PostgreSQL are optional</li>
               <li>Optional MLflow tracking</li>
               <li>Production deployment requires authentication and real audit controls</li>
             </ul>
+            <p>With the active bundle under <code>artifacts/models/&lt;version&gt;/</code> and its version in
+              <code>artifacts/models/latest.txt</code>, install <code>requirements-serving.txt</code> and run
+              <code>uvicorn api.main:app --reload</code> and <code>streamlit run dashboard/app.py</code> in
+              separate terminals. The health endpoint is <code>http://localhost:8000/health</code>.</p>
           </div>
         </div>
       </section>
 
       <section id="execution">
-        <h2>9. Notebook versus CLI Execution Status</h2>
+        <h2>9. Active Bundle and Notebook Status</h2>
         <table>
           <thead><tr><th>Area</th><th>Status</th><th>Evidence</th></tr></thead>
           <tbody>
-            <tr><td>Notebooks 01-07</td><td><span class="status medium">Exist; outputs not all saved in cells</span></td><td>Each notebook wraps the shared Python stage functions</td></tr>
-            <tr><td>Local stages 01-07</td><td><span class="status good">Executed</span></td><td>Metrics, Parquet, model, backtest, and export artifacts exist</td></tr>
-            <tr><td>Synthetic demo</td><td><span class="status good">Executed</span></td><td>40-product/130-week synthetic bundles exist</td></tr>
-            <tr><td>Real M5 pipeline</td><td><span class="status good">Executed</span></td><td>1,574-product active real-M5 bundle exists</td></tr>
-            <tr><td>API and dashboard</td><td><span class="status good">Running locally</span></td><td>Port 8000 health and port 8501 dashboard verified</td></tr>
-            <tr><td>Tests</td><td><span class="status medium">Implemented; full local run pending</span></td><td>Coverage includes constraints, leakage, elasticity, API, service, and degraded mode</td></tr>
+            <tr><td>Active real-M5 bundle</td><td><span class="status good">Available</span></td><td><code>v20261214122027_38d6ec5</code>; LightGBM; 2,967 products; three configured categories</td></tr>
+            <tr><td>Bundle evaluation</td><td><span class="status good">Included</span></td><td>Train/validation/test metrics, elasticity summary, and counterfactual backtest are stored in the active bundle</td></tr>
+            <tr><td>Notebook visualizations</td><td><span class="status medium">Code added; new outputs pending</span></td><td>Cleaning retention/price variation; feature missingness/splits; model/category WAPE; elasticity/source mix; sensitivity heatmaps; recommendation bounds. Run cells 2–7 in Colab to render and save plots.</td></tr>
+            <tr><td>Top-level stage reports</td><td><span class="status medium">Some are older scope</span></td><td>Several files in <code>artifacts/metrics/</code> describe a 1,574-product, two-category run; use active bundle metadata and its <code>backtest_summary.json</code> for current model figures</td></tr>
+            <tr><td>Local API/dashboard process</td><td><span class="status medium">Not checked in this report update</span></td><td>Start directly with Uvicorn and Streamlit, or use optional Docker Compose</td></tr>
           </tbody>
         </table>
-        <p>The notebooks and local CLI share the same implementation. For presentation, execute notebooks 01-07 once
-          individually and save output cells if visible notebook execution evidence is required.</p>
+        <p>The notebooks and local CLI share the same implementation. Notebook 1's UCI section is optional for M5-only
+          training. This report's active-bundle metrics are from version
+          <code>v20261214122027_38d6ec5</code>; rerun notebooks as needed to refresh displayed outputs after code or
+          configuration changes.</p>
       </section>
 
       <section id="effectiveness">
         <h2>10. Effectiveness and Readiness</h2>
         <div class="grid grid-3">
-          <div class="card"><h3>Engineering</h3><p><span class="status good">Strong</span><br>Complete data-to-API flow, versioned artifacts, history, tests, Docker, and degraded-mode handling.</p></div>
+          <div class="card"><h3>Engineering</h3><p><span class="status good">Strong POC</span><br>Implemented data-to-API flow, versioned artifacts, history, Docker option, and degraded-mode handling.</p></div>
           <div class="card"><h3>Forecasting</h3><p><span class="status medium">Moderate</span><br>Stable aggregate accuracy with only modest improvement over moving average.</p></div>
           <div class="card"><h3>Commercial evidence</h3><p><span class="status low">Weak</span><br>Synthetic costs/inventory and sparse price variation prevent production pricing claims.</p></div>
         </div>
@@ -520,7 +535,7 @@
           <tbody>
             <tr><td>Data pipeline</td><td><span class="status good">Strong</span></td><td>Verified M5 ingestion, cleaning, and feature creation</td></tr>
             <tr><td>Modeling</td><td><span class="status medium">Moderate</span></td><td>Stable accuracy but modest baseline improvement</td></tr>
-            <tr><td>Elasticity</td><td><span class="status low">Limited</span></td><td>Only 185 products had enough variation; most estimates are pooled or low-confidence</td></tr>
+            <tr><td>Elasticity</td><td><span class="status low">Limited</span></td><td>649 of 2,967 products meet the sufficient-variation diagnostic; most estimates are pooled and low-confidence</td></tr>
             <tr><td>Optimization</td><td><span class="status good">Strong architecture</span></td><td>Constraints, explanations, and infeasible handling are implemented</td></tr>
             <tr><td>Backtest</td><td><span class="status low">Weak commercial evidence</span></td><td>Counterfactual values depend on synthetic and model assumptions</td></tr>
             <tr><td>API/dashboard</td><td><span class="status good">Strong POC</span></td><td>Serving and human-approval workflow are complete</td></tr>
@@ -553,10 +568,10 @@
             <h3>Technical improvements</h3>
             <ol>
               <li>Replace synthetic business context with approved real cost, inventory, competitor, and margin data.</li>
-              <li>Run notebooks 01-07 once in Colab and preserve executed outputs.</li>
+              <li>Run the newly added visualization cells in notebooks 2-7 and save their outputs.</li>
               <li>Add calibrated uncertainty and interval forecasts.</li>
               <li>Add model, feature, and recommendation drift monitoring.</li>
-              <li>Complete pytest, API integration, Docker, and PostgreSQL validation.</li>
+              <li>Complete pytest and API integration validation; use Docker/PostgreSQL only if needed for deployment.</li>
               <li>Add authentication and role-based approval.</li>
             </ol>
           </div>
@@ -591,13 +606,14 @@
             <tr><td>Dashboard</td><td><code>dashboard/app.py</code></td></tr>
             <tr><td>Orchestration</td><td><code>src/pipeline.py</code></td></tr>
             <tr><td>Notebooks</td><td><code>notebooks/01_dataset_acquisition_and_validation.ipynb</code> through 07</td></tr>
-            <tr><td>Artifact outputs</td><td><code>artifacts/models/v20261213154339_302a6d3/</code>, <code>artifacts/metrics/</code></td></tr>
+            <tr><td>Dataset documentation</td><td><code>docs/dataset-overview.md</code>, <code>docs/DATASET_STRATEGY.md</code>, <code>docs/dataset-synth-overview.md</code></td></tr>
+            <tr><td>Artifact outputs</td><td><code>artifacts/models/v20261214122027_38d6ec5/</code>, <code>artifacts/models/latest.txt</code>, <code>artifacts/metrics/</code></td></tr>
           </tbody>
         </table>
       </section>
 
       <footer>
-        Dynamic Pricing Engine POC - Decision-support report - Real M5 demand and price data with synthetic business inputs
+        Dynamic Pricing Engine POC - 2026-12-14 active-bundle snapshot - Real M5 demand and price data with synthetic business inputs
       </footer>
     </main>
   </div>
