@@ -1,0 +1,224 @@
+"""Streamlit dashboard. Run:  streamlit run dashboard/app.py
+
+Uses the same service layer as the API (no retraining, no Colab needed).
+All recommendations are decision support; nothing changes real prices.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from src.services.errors import AppError
+from src.services.factory import build_services
+
+st.set_page_config(page_title="Dynamic Pricing POC", layout="wide")
+
+
+@st.cache_resource
+def services():
+    return build_services()
+
+
+
+def show_df(df, **kw):
+    """st.dataframe that works across Streamlit versions (width API changed)."""
+    try:
+        st.dataframe(df, width="stretch", **kw)
+    except TypeError:
+        st.dataframe(df, use_container_width=True, **kw)
+
+
+def show_fig(fig):
+    """st.plotly_chart across Streamlit versions."""
+    try:
+        st.plotly_chart(fig, width="stretch")
+    except TypeError:
+        st.plotly_chart(fig, use_container_width=True)
+
+
+S = services()
+P = S.pricing
+
+st.sidebar.title("Dynamic Pricing POC")
+page = st.sidebar.radio("Page", ["Overview", "Product", "Pricing simulator", "Demand curve", "Price comparison",
+                                 "Revenue / profit simulation", "Recommendation history", "Model performance"])
+if st.sidebar.button("Reload model artifacts"):
+    S.models.reload()
+    st.cache_data.clear()
+st.sidebar.caption(f"History DB: {S.repo.backend}")
+
+st.warning("Decision support only. Estimates are model-based (observational, not causal) and use SYNTHETIC "
+           "cost / inventory / competitor data and a SIMULATED product taxonomy. Prices are never changed automatically.")
+
+if not S.models.is_ready():
+    st.error("No model artifacts loaded.")
+    st.code(S.models.status().get("error", ""), language="text")
+    st.info("Export a bundle from Colab notebook 07 into artifacts/models/, or run "
+            "`python -m src.pipeline --stage demo` for a synthetic demo, then click 'Reload model artifacts'.")
+    st.stop()
+
+status = S.models.status()
+st.sidebar.success(f"Model {status['model_name']} · {status['model_version']}")
+if status.get("synthetic_demo"):
+    st.sidebar.warning("Synthetic DEMO data")
+
+
+@st.cache_data(show_spinner=False)
+def catalog(category: str | None = None) -> pd.DataFrame:
+    return pd.DataFrame(P.list_products(category=category, limit=1000)["items"])
+
+
+def pick_product(key: str) -> str:
+    cat = st.sidebar.selectbox("Category", ["All"] + sorted(catalog()["m5_category_code"].unique()), key=f"c{key}")
+    df = catalog(None if cat == "All" else cat)
+    return st.selectbox("Product", df["product_id"].tolist(), key=f"p{key}",
+                        format_func=lambda x: f"{x} · {df.set_index('product_id').loc[x, 'simulated_name']}")
+
+
+def constraint_inputs(prefix: str) -> dict:
+    c1, c2, c3 = st.columns(3)
+    cons = {"min_margin_pct": c1.slider("Min margin", 0.0, 0.6, S.cfg["pricing"]["min_margin_pct"], 0.01, key=prefix + "m"),
+            "max_price_change_pct": c2.slider("Max price change", 0.01, 0.5, S.cfg["pricing"]["max_price_change_pct"], 0.01, key=prefix + "c"),
+            "competitor_band_pct": c3.slider("Competitor band", 0.0, 0.5, S.cfg["pricing"]["competitor_band_pct"], 0.01, key=prefix + "b")}
+    cons["objective"] = st.radio("Objective", ["profit", "revenue"], horizontal=True, key=prefix + "o")
+    return cons
+
+
+def show_rec(rec: dict) -> None:
+    a, b, c, d = st.columns(4)
+    a.metric("Current price", f"{rec['current_price']:.2f}")
+    b.metric("Recommended", f"{rec['recommended_price']:.2f}", f"{(rec['price_change_pct'] or 0):+.1%}")
+    c.metric("Est. profit change", f"{(rec['profit_change_pct'] or 0):+.1%}")
+    d.metric("Status", rec["status"])
+    for line in rec["explanation"]:
+        st.write("• " + line)
+    for w in rec["warnings"]:
+        st.warning(w)
+    if rec["constraint_violations"]:
+        st.error("Constraint violations: " + ", ".join(rec["constraint_violations"]))
+
+
+def curve_fig(rec: dict, ycol: str, title: str) -> go.Figure:
+    cv = rec["curve"]
+    fig = go.Figure(go.Scatter(x=cv["prices"], y=cv[ycol], mode="lines+markers", name=title))
+    fig.add_vline(x=rec["current_price"], line_dash="dash", annotation_text="current")
+    fig.add_vline(x=rec["recommended_price"], line_color="green", annotation_text="recommended")
+    fig.update_layout(xaxis_title="Price", yaxis_title=title, height=380, margin=dict(t=30))
+    return fig
+
+
+def simulate(pid: str, overrides: dict, cons: dict, mode: str | None) -> dict:
+    return P.simulate(pid, overrides, cons, mode)["recommendation"]
+
+
+if page == "Overview":
+    st.header("Overview")
+    cat = st.selectbox("Category", ["All"] + sorted(catalog()["m5_category_code"].unique()))
+    n = st.slider("Products to evaluate", 10, 500, 100, 10)
+    res = P.batch(category=None if cat == "All" else cat, limit=n)
+    df = pd.DataFrame(res["results"])[["product_id", "category", "current_price", "recommended_price", "price_change_pct",
+                                       "profit_change_pct", "status", "binding_constraints"]]
+    a, b, c = st.columns(3)
+    a.metric("Products", res["n_products"]); b.metric("Price changes proposed", res["n_changed"])
+    c.metric("Constraint conflicts", res["n_infeasible"])
+    show_df(df)
+
+elif page == "Product":
+    st.header("Product inspector")
+    pid = pick_product("prod")
+    st.json(P.get_product(pid))
+    hist = P.history(product_id=pid, limit=20)
+    if hist:
+        st.subheader("Recent recommendations")
+        show_df(pd.DataFrame(hist)[["id", "created_at", "status", "current_price", "recommended_price"]])
+
+elif page == "Pricing simulator":
+    st.header("Pricing simulator")
+    pid = pick_product("sim")
+    base = P.get_product(pid)
+    c1, c2, c3, c4 = st.columns(4)
+    ov = {"current_price": c1.number_input("Current price", 0.01, value=float(base["current_price"])),
+          "unit_cost": c2.number_input("Unit cost (synthetic)", 0.01, value=float(base["synthetic_unit_cost"])),
+          "inventory": c3.number_input("Inventory", 0.0, value=float(base["synthetic_inventory_on_hand"])),
+          "competitor_price": c4.number_input("Competitor price (synthetic)", 0.01, value=float(base["synthetic_competitor_price"]))}
+    cons = constraint_inputs("sim")
+    mode = st.selectbox("Demand mode", ["hybrid", "ml", "elasticity"])
+    try:
+        rec = simulate(pid, ov, cons, mode)
+        show_rec(rec)
+        if st.button("Save as pending recommendation"):
+            saved = P.recommend(pid, ov, cons, mode, save=True)
+            st.success(f"Saved as pending #{saved['history_id']} (approve on the history page).")
+    except AppError as e:
+        st.error(e.message)
+
+elif page in ("Demand curve", "Revenue / profit simulation", "Price comparison"):
+    st.header(page)
+    pid = pick_product(page[:3])
+    cons = constraint_inputs(page[:3])
+    mode = st.selectbox("Demand mode", ["hybrid", "ml", "elasticity"], key="dm" + page[:3])
+    if page == "Price comparison":
+        res = P.batch(category=None, limit=40, constraints=cons, demand_mode=mode)
+        df = pd.DataFrame(res["results"]).head(25)
+        fig = go.Figure([go.Bar(name="Current", x=df["product_id"], y=df["current_price"]),
+                         go.Bar(name="Recommended", x=df["product_id"], y=df["recommended_price"])])
+        fig.update_layout(barmode="group", height=420)
+        show_fig(fig)
+        show_df(df[["product_id", "current_price", "recommended_price", "price_change_pct", "status"]])
+    else:
+        rec = simulate(pid, {}, cons, mode)
+        show_rec(rec)
+        cv = rec["curve"]
+        if page == "Demand curve":
+            show_fig(curve_fig(rec, "demand", "Expected weekly demand"))
+            st.caption(f"Curve source: {rec['curve_source']}. Model estimate under observational data; not causal.")
+        else:
+            show_fig(curve_fig(rec, "revenue", "Expected revenue"))
+            show_fig(curve_fig(rec, "profit", "Expected profit"))
+
+elif page == "Recommendation history":
+    st.header("Recommendation history & approval")
+    status_f = st.selectbox("Status", ["all", "pending", "approved", "rejected"])
+    items = P.history(status=None if status_f == "all" else status_f, limit=200)
+    if not items:
+        st.info("No recommendations yet. Save one from the Pricing simulator.")
+    else:
+        show_df(pd.DataFrame(items)[["id", "created_at", "product_id", "status", "current_price",
+                                          "recommended_price", "decided_by", "decided_at"]])
+        pend = [i for i in items if i["status"] == "pending"]
+        if pend:
+            sel = st.selectbox("Pending recommendation", [i["id"] for i in pend])
+            who = st.text_input("Decided by", "analyst")
+            note = st.text_input("Note")
+            c1, c2 = st.columns(2)
+            if c1.button("Approve"):
+                P.decide(sel, "approved", who, note); st.success("Approved (recorded only; no price was changed).")
+            if c2.button("Reject"):
+                P.decide(sel, "rejected", who, note); st.success("Rejected.")
+
+else:
+    st.header("Model performance")
+    m = P.metrics()
+    st.subheader("Demand accuracy")
+    dm = m["demand_metrics"] or {}
+    if "val" in dm:
+        show_df(pd.DataFrame({s: dm[s]["aggregate"] for s in ("train", "val", "test") if s in dm}).T)
+    st.subheader("Elasticity sources")
+    st.json(m["elasticity_source_counts"])
+    st.subheader("Backtest (counterfactual estimates)")
+    if m["backtest"]:
+        sc = m["backtest"]["scenarios"]
+        show_df(pd.DataFrame(sc).T[["revenue", "profit", "average_margin", "inventory_turnover_period",
+                                         "n_constraint_violations"]])
+        st.caption(m["backtest"]["disclaimer"])
+    else:
+        st.info("No backtest summary in this bundle.")
+    st.subheader("Caveats")
+    for c in m["caveats"] or []:
+        st.write("• " + c)
