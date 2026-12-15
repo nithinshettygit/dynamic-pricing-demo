@@ -56,7 +56,6 @@ The current M5 scope is store `CA_1`, source categories `FOODS`, `HOBBIES`, and 
 
 - `src/utils/`
   - `synthetic.py`: Generates offline demo data with known elasticities; not the M5 training data.
-  - `tracking.py`: Optional MLflow integration.
   - `jsonutil.py`: Converts results into JSON-compatible values.
   - `logging_utils.py`: Configures logging.
 
@@ -72,7 +71,6 @@ The current M5 scope is store `CA_1`, source categories `FOODS`, `HOBBIES`, and 
 ## Notebooks
 
 - `01`: Acquire and validate M5 data.
-- Notebook 1's UCI ingestion/validation section is optional and is not used by the current M5 training pipeline.
 - `02`: Clean data and explore patterns.
 - `03`: Create demand features.
 - `04`: Train and compare models.
@@ -89,7 +87,7 @@ Notebooks 2–7 include visual comparisons for cleaning retention, feature compl
 - `docs/dataset-overview.md`: Source files, columns, generated fields, and model feature groups.
 - `docs/error-metrics.md`: Definitions and interpretation of demand forecast error scores.
 - `docs/dynamic-pricing-project-report.html`: Detailed project and active-bundle report.
-- `docker-compose.yml`: Runs API, dashboard, PostgreSQL, and optional MLflow.
+- `docker-compose.yml`: Runs the API, dashboard, and PostgreSQL.
 - `requirements.txt`: Python dependencies.
 - `artifacts/models/latest.txt`: Points to the active model version.
 - `artifacts/history.sqlite`: Stores recommendation and approval history.

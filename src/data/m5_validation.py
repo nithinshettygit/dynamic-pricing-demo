@@ -6,8 +6,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.data.schema import SchemaError
-
 CALENDAR_COLS = ["date", "wm_yr_wk", "weekday", "wday", "month", "year", "d",
                  "event_name_1", "event_type_1", "event_name_2", "event_type_2",
                  "snap_CA", "snap_TX", "snap_WI"]
@@ -15,6 +13,10 @@ PRICE_COLS = ["store_id", "item_id", "wm_yr_wk", "sell_price"]
 SALES_ID_COLS = ["id", "item_id", "dept_id", "cat_id", "store_id", "state_id"]
 PANEL_COLS = ["store_id", "item_id", "dept_id", "cat_id", "state_id", "wm_yr_wk",
               "week_start", "units", "days_in_week", "sell_price", "has_price"]
+
+
+class SchemaError(ValueError):
+    """Raised when M5 source data does not match the required schema."""
 
 
 def require_columns(df: pd.DataFrame, cols: list[str], name: str) -> None:

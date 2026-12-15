@@ -105,7 +105,7 @@ def resolve_version(models_dir: Path, version: str | None = None) -> str:
     if not versions:
         raise ArtifactError(
             f"No model artifacts found in '{models_dir}'. Run notebook 07 in Colab (or "
-            "`python -m src.pipeline --stage demo` for a synthetic demo), then copy the "
+            "Export an M5 model bundle, then copy the "
             "exported version folder into artifacts/models/.")
     return versions[-1]
 

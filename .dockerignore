@@ -1,7 +1,0 @@
-data
-notebooks
-tests
-.venv
-__pycache__
-*.pyc
-artifacts/history.sqlite

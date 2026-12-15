@@ -2,15 +2,12 @@
 
 Colab notebooks 02-07 call these building blocks; the same code is the optional
 lightweight CPU path:  python -m src.pipeline --stage all
-Offline demo (synthetic data, no downloads):  python -m src.pipeline --stage demo
 """
 from __future__ import annotations
 
 import argparse
-import copy
 import hashlib
 import json
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -30,10 +27,6 @@ from src.models.demand import load_demand_model, train_all_models
 from src.models.elasticity import estimate_elasticities, summarize_elasticity
 from src.utils.jsonutil import to_jsonable
 from src.utils.logging_utils import setup_logging
-from src.utils.tracking import log_run
-
-log = logging.getLogger(__name__)
-
 
 # ----------------------------------------------------------------- building blocks
 def make_features(clean: pd.DataFrame, calendar: pd.DataFrame, cfg: dict[str, Any]):
@@ -144,8 +137,6 @@ def stage_train(cfg: dict[str, Any]) -> dict[str, Any]:
     test.to_parquet(P["processed"] / "m5_test_predictions.parquet", index=False)
     out = {"best_model": best, "metrics": metrics}
     _write_json(P["metrics"] / "04_demand_metrics.json", out)
-    log_run(cfg, "demand_models", {"best": best},
-            {f"{n}_val_wape": metrics[n]["val"]["aggregate"]["wape"] for n in metrics})
     return out
 
 
@@ -178,8 +169,6 @@ def stage_backtest(cfg: dict[str, Any], with_sensitivity: bool = True) -> dict[s
     weekly.to_parquet(P["metrics"] / "06_backtest_weekly.parquet", index=False)
     if sens is not None:
         sens.to_csv(P["metrics"] / "06_sensitivity.csv", index=False)
-    log_run(cfg, "backtest", {"mode": summary["settings"]["mode"]},
-            {"ml_profit_change": summary["scenarios"]["ml"]["profit_change_pct_vs_static"] or 0.0})
     return summary
 
 
@@ -199,42 +188,16 @@ def stage_export(cfg: dict[str, Any]) -> Path:
                          mj["best_model"], bt, cut, cfg, P["models"], {"data_source": "M5 (Walmart) via Zenodo"})
 
 
-# ----------------------------------------------------------------- offline demo
-def build_demo_bundle(cfg: dict[str, Any] | None = None, models_dir: Path | None = None,
-                      n_products: int = 40, n_weeks: int = 130, with_sensitivity: bool = False) -> Path:
-    """Full pipeline on SYNTHETIC data (known elasticity). Fast; for demos/tests."""
-    from src.utils.synthetic import make_synthetic_panel
-    cfg = copy.deepcopy(cfg or load_config())
-    for kind in ("xgboost", "lightgbm"):
-        cfg["models"][kind].update(n_estimators=120, learning_rate=0.1)
-    cfg["models"]["early_stopping_rounds"] = 15
-    cfg["sensitivity"].update(max_products=15, cost_multipliers=[1.0], inventory_multipliers=[1.0],
-                              price_response_multipliers=[1.0])
-    cfg["backtest"]["bootstrap_draws"] = 50
-    clean, cal = make_synthetic_panel(cfg, n_products, n_weeks)
-    feat, context, cut, wcal = make_features(clean, cal, cfg)
-    models, metrics, best = train_all_models(feat, cfg)
-    el_bt = fit_elasticity(feat, cfg, "val")
-    summary, _, _ = run_backtests(feat, context, models[best], el_bt, cfg, with_sensitivity)
-    el_all = fit_elasticity(feat, cfg, "all")
-    out_dir = Path(models_dir) if models_dir else Path(cfg["resolved_paths"]["models"])
-    return export_bundle(clean, wcal, context, models[best], el_all, metrics[best], best, summary, cut, cfg,
-                         out_dir, {"synthetic_demo": True, "data_source": "SYNTHETIC demo data (known elasticity)"})
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--stage", required=True,
-                    choices=["clean", "features", "train", "elasticity", "backtest", "export", "all", "demo"])
+                    choices=["clean", "features", "train", "elasticity", "backtest", "export", "all"])
     ap.add_argument("--config", default=None)
     ap.add_argument("--no-sensitivity", action="store_true")
     a = ap.parse_args()
     setup_logging()
     cfg = load_config(a.config)
     s = a.stage
-    if s == "demo":
-        print(build_demo_bundle(cfg))
-        return
     if s in ("clean", "all"):
         stage_clean(cfg)
     if s in ("features", "all"):

@@ -43,5 +43,4 @@ class ModelService:
             return {"model_loaded": False, "error": self._error}
         md = self._bundle.metadata
         return {"model_loaded": True, "model_version": self._bundle.version, "model_name": md.get("model_name"),
-                "n_products": md.get("n_products"), "synthetic_demo": bool(md.get("synthetic_demo", False)),
-                "data_source": md.get("data_source")}
+                "n_products": md.get("n_products"), "data_source": md.get("data_source")}

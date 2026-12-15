@@ -24,13 +24,11 @@ Compose is optional; use docker compose up --build if PostgreSQL is required.
 Training on Colab
 
 - Run notebooks 01-07 in order.
-- Notebook 1's UCI section is optional for M5-only training.
 - Download the bundle from Notebook 7 and place it under artifacts\models.
 - Notebooks 2-7 include additional visualization cells; run them after the
   corresponding report/data cells to view their plots.
 
 Optional synthetic demo only (not the M5-trained model):
-   python -m src.pipeline --stage demo
 
 Optional local training from real M5 data:
    python -m src.data.m5_ingestion --config configs/settings.yml

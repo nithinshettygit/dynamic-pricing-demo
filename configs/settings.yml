@@ -4,7 +4,7 @@ project:
   name: dynamic-pricing
   version: "0.2.0"
   random_seed: 42
-  currency: USD            # M5 prices are USD; UCI (secondary) stays GBP
+  currency: USD            # M5 prices are USD
 
 paths:
   raw: data/raw
@@ -15,7 +15,7 @@ paths:
   history_sqlite: artifacts/history.sqlite
 
 datasets:
-  primary: m5                     # m5 | uci_online_retail_ii
+  primary: m5
   m5:
     url: https://zenodo.org/records/12636070/files/m5-forecasting-accuracy.zip?download=1
     zip_name: m5-forecasting-accuracy.zip
@@ -24,27 +24,6 @@ datasets:
     license: CC BY 4.0 (Zenodo record; confirm against original competition rules)
     sales_file_preference: [sales_train_evaluation.csv, sales_train_validation.csv]
     currency: USD
-  uci_online_retail_ii:
-    url: https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip
-    zip_name: online_retail_ii.zip
-    sha256: null
-    license: CC BY 4.0
-    citation: >-
-      Chen, D. (2012). Online Retail II [Dataset]. UCI Machine Learning
-      Repository. (Verify DOI/citation text on the dataset page before publishing.)
-  olist:
-    expected_dir: olist
-    license: CC BY-NC-SA 4.0
-    use: secondary validation only, never merged row-wise with UCI/M5
-
-validation:                        # UCI (secondary)
-  min_rows: 500000
-  max_unparsable_date_frac: 0.001
-  max_unparsable_numeric_frac: 0.001
-  elasticity_min_distinct_prices: [3, 5, 10]
-  non_product_stock_codes: [POST, D, DOT, M, "BANK CHARGES", AMAZONFEE, S, B,
-                            CRUK, ADJUST, ADJUST2, TEST001, TEST002]
-
 validation_m5:
   min_series: 30000
   price_change_thresholds: [1, 3, 5]
@@ -150,8 +129,3 @@ serving:
   model_version: null              # null => latest.txt / newest version dir
   api_host: 0.0.0.0
   api_port: 8000
-
-mlflow:
-  enabled: false
-  tracking_uri: http://localhost:5000
-  experiment: dynamic-pricing

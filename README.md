@@ -5,14 +5,14 @@ ML-powered **decision support** for M5-based products: predicts demand at candid
 ## Read this first: what is real and what is not
 | Item | Status |
 |---|---|
-| Sales, prices, calendar | **Real** public data: M5 (Walmart, USD) is the training source. UCI Online Retail II (GBP) is optional validation only and is not used by the M5 training pipeline |
+| Sales, prices, calendar | **Real** public data: M5 (Walmart, USD) |
 | M5 product identifiers/categories | **Real M5 source fields** used to filter products |
 | Simulated taxonomy labels | **Simulated** category labels derived from the configured M5 taxonomy. Not external SKUs |
 | Unit cost, inventory, competitor price, floors/ceilings | **Synthetic**, seeded, columns prefixed `synthetic_` |
 | Elasticity | Observational **association**, not causal (price changes are mostly promotions) |
 | Backtest revenue/profit changes | **Counterfactual model estimates**, not observed gains |
 
-The current scope is store `CA_1`, categories `FOODS`, `HOBBIES`, and `HOUSEHOLD`, with at least 78 weeks per product. Notebook 1's UCI section is optional and can be skipped for an M5-only run. See [`docs/dataset-overview.md`](docs/dataset-overview.md), [`docs/DATASET_STRATEGY.md`](docs/DATASET_STRATEGY.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), the [active bundle's measured results](docs/model-conclusions.md), and the [forecast error metric guide](docs/error-metrics.md). Adapting to real domain data means replacing the cleaned panel and synthetic business context; the rest is reusable.
+The current scope is store `CA_1`, categories `FOODS`, `HOBBIES`, and `HOUSEHOLD`, with at least 78 weeks per product. See [`docs/dataset-overview.md`](docs/dataset-overview.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), the [active bundle's measured results](docs/model-conclusions.md), and the [forecast error metric guide](docs/error-metrics.md).
 
 ## Architecture in one picture
 ```
@@ -25,37 +25,119 @@ Notebooks are thin wrappers over `src/` (`python -m src.pipeline`), so the same 
 ## Repository layout
 `src/data` ingestion, validation, cleaning, taxonomy, synthetic context · `src/features` leakage-safe features · `src/models` demand models, elasticity, artifact bundles · `src/optimization` constraints, optimiser, demand curves, rules, explanations · `src/evaluation` backtest, sensitivity, bandit simulation · `src/services` service layer + history/approval repository · `api/` FastAPI · `dashboard/` Streamlit · `notebooks/` Colab · `configs/settings.yml` · `tests/`
 
-## 1. Train in Google Colab (primary)
-1. Put the repo on GitHub (set `REPO_URL` in each notebook's setup cell) **or** copy `src/` and `configs/` into `MyDrive/dynamic-pricing/`.
-2. Run notebooks **in order** 01 → 07 (Runtime: CPU is enough; XGBoost GPU is optional via `models.use_gpu`). Notebook 1's UCI download/validation section is optional; skip it when using M5 only.
-   - 01 downloads M5 from Zenodo (md5-verified) and builds the weekly panel; validates it (price-variation diagnostics).
-   - 02 clean + EDA · 03 features + synthetic context · 04 models · 05 elasticity · 06 backtest + sensitivity (+ optional bandit sim) · 07 export. Notebooks 2–7 include visual comparisons for cleaning, features, forecasts, elasticity, sensitivities, and a sample recommendation.
-3. Download the exported version folder (notebook 07 zips it) and place it in `artifacts/models/<version>/`, with `artifacts/models/latest.txt` containing the version name.
+## End-to-end workflow
 
-All outputs persist on Drive (`data/`, `artifacts/`). Seeds are fixed (`project.random_seed`).
+The recommended workflow is **train in Google Colab, then serve locally**.
+You do not need to create a virtual environment on your computer to run the
+Colab notebooks. Colab provides the Python runtime; the notebooks call reusable
+functions from `src/` to do the actual data processing and model work.
 
-**Optional lightweight CPU path** (no Colab): `python -m src.pipeline --stage all` (set `scope.max_items_per_category: 300` in settings for speed). Stage by stage: `clean|features|train|elasticity|backtest|export`.
+### A. Train the M5 model in Google Colab
 
-## 2. Run locally without Docker
-Copy the exported model version folder from Colab into `artifacts/models/<version>/` and set `artifacts/models/latest.txt` to that exact version name. Then, in PowerShell:
+1. Open the notebooks in Colab and make the project code available using the
+   setup cell (clone the repository by setting `REPO_URL`, or copy `src/` and
+   `configs/` to the Drive project folder).
+2. Mount Drive and set the project root when prompted. Keep the same Drive
+   folder for all notebooks so they share `data/` and `artifacts/`.
+3. Run notebooks **01 through 07 in order**. CPU is supported; GPU is optional.
+   Each notebook is a step in the training workflow:
+
+   | Notebook | What it does |
+   |---|---|
+   | 01 | Download and validate M5; build the weekly panel |
+   | 02 | Clean the M5 panel and inspect the data |
+   | 03 | Build demand features and synthetic business context |
+   | 04 | Train and compare demand models |
+   | 05 | Estimate price elasticity |
+   | 06 | Optimise prices and backtest scenarios |
+   | 07 | Evaluate, export, and smoke-test the versioned model bundle |
+
+   The reusable implementations live in `src/` (for example
+   `src/data/m5_ingestion.py` and `src/pipeline.py`); notebooks provide the
+   ordered, visible workflow and plots.
+4. In Notebook 07, confirm the bundle round-trip and recommendation smoke test
+   succeed, then download its ZIP. This ZIP contains the **contents of one
+   version folder**, not the whole `artifacts/models/` directory.
+
+### B. Put the exported model on your computer
+
+Extract the ZIP into a new version folder under this project's
+`artifacts/models/`. The folder should look like this:
+
+```text
+artifacts/models/
+  latest.txt
+  v<version>/
+    metadata.json
+    feature_schema.json
+    product_state.parquet
+    product_context.parquet
+    elasticity.parquet
+    ...model files...
+```
+
+Create `artifacts/models/latest.txt` with the exact version folder name as its
+only content (for example `v20261215123456_ab12cd3`). Notebook 07 prints the
+version. The app reads this file to select the bundle. Keep the exported model
+files together; do not copy only `metadata.json` or model weights.
+
+### C. Create the local app environment and start the dashboard
+
+Open PowerShell at the repository root. Create a virtual environment and
+install the **serving** dependencies (training is already finished):
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-serving.txt
 ```
-Start the API and dashboard in **separate terminals**, with the environment activated in each:
+
+Start the API and dashboard in **two separate PowerShell terminals**. Activate
+the environment in both terminals:
+
 ```powershell
+.\.venv\Scripts\Activate.ps1
 uvicorn api.main:app --reload
 ```
+
 ```powershell
+.\.venv\Scripts\Activate.ps1
 streamlit run dashboard/app.py
 ```
-Open `http://localhost:8501` for the dashboard, `http://localhost:8000/docs` for API docs, and `http://localhost:8000/health` to verify the active bundle. The local app can run without Docker/PostgreSQL and uses SQLite history when PostgreSQL is unavailable. **Do not run the synthetic demo command when you intend to use the exported M5 bundle.**
 
-**Optional synthetic demo only:** if no Colab model bundle is available and you want to try the app offline, run `python -m src.pipeline --stage demo`; this creates a demo model and is not the M5-trained model.
+Open `http://localhost:8501` for the dashboard. Check
+`http://localhost:8000/health` to confirm the model is loaded, or
+`http://localhost:8000/docs` for the API. The dashboard uses the API's same
+service layer and does not retrain the model. If the bundle is missing or
+invalid, health reports `degraded`; put the bundle in the expected location,
+then restart or reload the model.
 
-**Optional Docker (PostgreSQL + API + dashboard):** `docker compose up --build` (API :8000, dashboard :8501, Postgres :5432). Add `--profile mlflow` for MLflow (:5000; set `RDP_MLFLOW_URI`). If PostgreSQL is unreachable the app falls back to SQLite (`artifacts/history.sqlite`) and says so in `/health`.
-Missing/invalid model bundle => `/health` reports `degraded`; other endpoints return a structured `503 MODEL_ARTIFACT_UNAVAILABLE`.
+The local app works without Docker or PostgreSQL and uses SQLite history when
+PostgreSQL is unavailable.
+
+### Optional: run training locally instead of Colab
+
+For local notebook execution or the CPU pipeline, use the full development
+dependencies, not the serving-only set:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+To run the command-line pipeline, first download and convert M5, then run all
+training stages:
+
+```powershell
+python -m src.data.m5_ingestion
+python -m src.pipeline --stage all
+```
+
+This produces the versioned bundle under `artifacts/models/` on the same
+machine; no Colab-to-local copy is needed in this option. For a smaller local
+run, set `scope.max_items_per_category` in `configs/settings.yml` before
+starting. Local training can require substantial memory and time.
 
 ## 3. API
 | Endpoint | Purpose |
