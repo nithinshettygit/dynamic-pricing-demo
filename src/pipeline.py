@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -28,10 +27,6 @@ from src.models.demand import load_demand_model, train_all_models
 from src.models.elasticity import estimate_elasticities, summarize_elasticity
 from src.utils.jsonutil import to_jsonable
 from src.utils.logging_utils import setup_logging
-from src.utils.tracking import log_run
-
-log = logging.getLogger(__name__)
-
 
 # ----------------------------------------------------------------- building blocks
 def make_features(clean: pd.DataFrame, calendar: pd.DataFrame, cfg: dict[str, Any]):
@@ -142,8 +137,6 @@ def stage_train(cfg: dict[str, Any]) -> dict[str, Any]:
     test.to_parquet(P["processed"] / "m5_test_predictions.parquet", index=False)
     out = {"best_model": best, "metrics": metrics}
     _write_json(P["metrics"] / "04_demand_metrics.json", out)
-    log_run(cfg, "demand_models", {"best": best},
-            {f"{n}_val_wape": metrics[n]["val"]["aggregate"]["wape"] for n in metrics})
     return out
 
 
@@ -176,8 +169,6 @@ def stage_backtest(cfg: dict[str, Any], with_sensitivity: bool = True) -> dict[s
     weekly.to_parquet(P["metrics"] / "06_backtest_weekly.parquet", index=False)
     if sens is not None:
         sens.to_csv(P["metrics"] / "06_sensitivity.csv", index=False)
-    log_run(cfg, "backtest", {"mode": summary["settings"]["mode"]},
-            {"ml_profit_change": summary["scenarios"]["ml"]["profit_change_pct_vs_static"] or 0.0})
     return summary
 
 

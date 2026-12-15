@@ -34,4 +34,4 @@ Missing/invalid bundle -> API returns a structured 503 `MODEL_ARTIFACT_UNAVAILAB
 All phases are implemented (see README). Current configured M5 scope is store `CA_1`, categories `FOODS`, `HOBBIES`, and `HOUSEHOLD`, with a 78-week minimum. Notebook visualization cells provide review plots for cleaning retention, feature completeness, model accuracy, elasticity, backtest sensitivity, and an example recommendation.
 
 ## Phase plan
-1 Ingestion + validation (this delivery) -> 2 cleaning/EDA + taxonomy -> 3 features + synthetic context -> 4 demand models -> 5 elasticity -> 6 optimizer + backtest -> 7 evaluation/export -> 8 API -> 9 dashboard + local SQLite (optional Docker/Postgres/MLflow) -> 10 optional bandit sim.
+1 Ingestion + validation (this delivery) -> 2 cleaning/EDA + taxonomy -> 3 features + synthetic context -> 4 demand models -> 5 elasticity -> 6 optimizer + backtest -> 7 evaluation/export -> 8 API -> 9 dashboard + local SQLite (optional PostgreSQL) -> 10 optional bandit sim.
