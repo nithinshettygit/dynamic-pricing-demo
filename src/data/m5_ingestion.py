@@ -9,8 +9,11 @@ CLI:  python -m src.data.m5_ingestion --config configs/settings.yml
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
+import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -18,15 +21,42 @@ import numpy as np
 import pandas as pd
 
 from src.config import load_config
-from src.data.ingestion import download_file, sha256_file
-from src.data.m5_validation import build_m5_validation_report, validate_m5_schema
-from src.data.schema import SchemaError
+from src.data.m5_validation import SchemaError, build_m5_validation_report, validate_m5_schema
 
 log = logging.getLogger(__name__)
 
 
+def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(chunk), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def md5_file(path: Path, chunk: int = 1 << 20) -> str:
+    digest = hashlib.md5()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(chunk), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def download_file(url: str, dest: Path, expected_md5: str | None = None) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.exists():
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        request = urllib.request.Request(url, headers={"User-Agent": "dynamic-pricing/0.2"})
+        with urllib.request.urlopen(request) as response, tmp.open("wb") as output:
+            for block in iter(lambda: response.read(1 << 20), b""):
+                output.write(block)
+        tmp.rename(dest)
+    if expected_md5 and md5_file(dest) != expected_md5:
+        raise ValueError(f"M5 checksum mismatch for {dest}; delete the partial file and retry.")
+    return dest
+
+
 def extract_m5(zip_path: Path, out_dir: Path) -> None:
-    import zipfile
     out_dir.mkdir(parents=True, exist_ok=True)
     if not (out_dir / "calendar.csv").exists():
         with zipfile.ZipFile(zip_path) as zf:

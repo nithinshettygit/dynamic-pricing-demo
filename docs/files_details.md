@@ -72,7 +72,6 @@ The current M5 scope is store `CA_1`, source categories `FOODS`, `HOBBIES`, and 
 ## Notebooks
 
 - `01`: Acquire and validate M5 data.
-- Notebook 1's UCI ingestion/validation section is optional and is not used by the current M5 training pipeline.
 - `02`: Clean data and explore patterns.
 - `03`: Create demand features.
 - `04`: Train and compare models.

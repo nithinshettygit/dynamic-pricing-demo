@@ -59,14 +59,12 @@ st.warning("Decision support only. Estimates are model-based (observational, not
 if not S.models.is_ready():
     st.error("No model artifacts loaded.")
     st.code(S.models.status().get("error", ""), language="text")
-    st.info("Export a bundle from Colab notebook 07 into artifacts/models/, or run "
-            "`python -m src.pipeline --stage demo` for a synthetic demo, then click 'Reload model artifacts'.")
+    st.info("Export an M5 bundle from Colab notebook 07 into artifacts/models/, "
+            "then click 'Reload model artifacts'.")
     st.stop()
 
 status = S.models.status()
 st.sidebar.success(f"Model {status['model_name']} · {status['model_version']}")
-if status.get("synthetic_demo"):
-    st.sidebar.warning("Synthetic DEMO data")
 
 
 @st.cache_data(show_spinner=False)

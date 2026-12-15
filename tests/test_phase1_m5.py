@@ -8,7 +8,7 @@ import pytest
 from src.config import load_config
 from src.data.m5_ingestion import build_weekly_panel, ingest_m5
 from src.data.m5_validation import CALENDAR_COLS, build_m5_validation_report
-from src.data.schema import SchemaError
+from src.data.m5_validation import SchemaError
 
 
 def _calendar() -> pd.DataFrame:

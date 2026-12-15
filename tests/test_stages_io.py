@@ -33,7 +33,7 @@ def test_all_stages_roundtrip(tmp_path, monkeypatch):
     cal.to_parquet(proc / "m5_calendar.parquet", index=False)
 
     rep = pl.stage_clean(cfg)
-    assert rep["n_products"] == 30
+    assert rep["n_products"] == 10
     frep = pl.stage_features(cfg)
     assert set(frep["rows_by_split"]) == {"train", "val", "test"}
     tr = pl.stage_train(cfg)
@@ -44,4 +44,4 @@ def test_all_stages_roundtrip(tmp_path, monkeypatch):
     assert summary["scenarios"]["ml"]["n_recommendations"] > 0
     out = pl.stage_export(cfg)
     b = load_bundle(out.parent)
-    assert b.version == out.name and b.backtest is not None and len(b.product_state) == 30
+    assert b.version == out.name and b.backtest is not None and len(b.product_state) == 10

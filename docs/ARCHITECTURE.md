@@ -1,7 +1,7 @@
 # Architecture and Interfaces
 
 ## Two-plane design
-**Training plane (Google Colab, Drive-backed):** notebooks 01-07 call reusable code in `src/`; outputs land in `data/` and `artifacts/` on Drive. M5 is the training source; the UCI section in notebook 01 is optional and not used by the M5 pipeline.
+**Training plane (Google Colab, Drive-backed):** notebooks 01-07 call reusable code in `src/`; outputs land in `data/` and `artifacts/` on Drive. M5 is the only training source.
 **Serving plane (local, no retraining, no Colab):** loads the exported active artifact bundle + `settings.yml` + product context -> FastAPI + Streamlit. It can run directly in a Python environment without Docker; recommendation history uses SQLite locally and PostgreSQL is optional.
 
 ## Artifact bundle (contract between planes)

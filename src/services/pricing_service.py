@@ -207,4 +207,4 @@ class PricingService:
             "elasticity_summary": b.metadata.get("elasticity_summary"),
             "elasticity_source_counts": el["elasticity_source"].value_counts().to_dict(),
             "backtest": b.backtest, "caveats": b.metadata.get("caveats"),
-            "libraries": b.metadata.get("libraries"), "synthetic_demo": b.metadata.get("synthetic_demo", False)})
+            "libraries": b.metadata.get("libraries")})
