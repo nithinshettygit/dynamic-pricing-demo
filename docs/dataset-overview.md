@@ -23,3 +23,14 @@ The M5 data does not contain unit costs, inventory, competitor prices, or
 product floors and ceilings. The project generates seeded synthetic business
 context for those fields. These fields are clearly prefixed with `synthetic_`
 and are not presented as real observations.
+
+
+
+feature-dataset parquet:
+The 23 model input features are defined in schema.py:
+
+Recent demand: lag_1, lag_2, lag_3, lag_4, lag_8, lag_13, lag_52
+Demand patterns: roll_mean_4, roll_mean_8, roll_mean_26, roll_std_8, zero_share_13
+Calendar: wk_sin, wk_cos, month, n_event_days, n_snap_days
+Product category codes: cat_code, dept_code
+Price relative to history: log_price_ratio, log_price_vs_max, log_price_change, log_ref_price

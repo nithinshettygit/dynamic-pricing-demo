@@ -115,6 +115,7 @@ then restart or reload the model.
 The local app works without Docker or PostgreSQL and uses SQLite history when
 PostgreSQL is unavailable.
 
+
 ### Optional: run training locally instead of Colab
 
 For local notebook execution or the CPU pipeline, use the full development
@@ -133,7 +134,11 @@ training stages:
 python -m src.data.m5_ingestion
 python -m src.pipeline --stage all
 ```
+[
+   .\.venv\Scripts\python.exe -m src.data.m5_ingestion --config configs/settings.yml
+.\.venv\Scripts\python.exe -m src.pipeline --stage all --config configs/settings.yml
 
+]
 This produces the versioned bundle under `artifacts/models/` on the same
 machine; no Colab-to-local copy is needed in this option. For a smaller local
 run, set `scope.max_items_per_category` in `configs/settings.yml` before

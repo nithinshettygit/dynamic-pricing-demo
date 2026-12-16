@@ -46,15 +46,20 @@ S = services()
 P = S.pricing
 
 st.sidebar.title("Dynamic Pricing POC")
-page = st.sidebar.radio("Page", ["Overview", "Product", "Pricing simulator", "Demand curve", "Price comparison",
-                                 "Revenue / profit simulation", "Recommendation history", "Model performance"])
+page = st.sidebar.radio("Page", [
+    "Overview",
+    # "Product",
+    "Pricing simulator",
+    "Demand curve",
+    # "Price comparison",
+    "Revenue / profit simulation",
+    "Recommendation history",
+    "Model performance",
+])
 if st.sidebar.button("Reload model artifacts"):
     S.models.reload()
     st.cache_data.clear()
 st.sidebar.caption(f"History DB: {S.repo.backend}")
-
-st.warning("Decision support only. Estimates are model-based (observational, not causal) and use SYNTHETIC "
-           "cost / inventory / competitor data and a SIMULATED product taxonomy. Prices are never changed automatically.")
 
 if not S.models.is_ready():
     st.error("No model artifacts loaded.")
@@ -72,11 +77,16 @@ def catalog(category: str | None = None) -> pd.DataFrame:
     return pd.DataFrame(P.list_products(category=category, limit=1000)["items"])
 
 
+def display_product_name(name: str) -> str:
+    return name.removeprefix("[SIMULATED] ").replace(" (SIM-", " - SIM-").removesuffix(")")
+
+
 def pick_product(key: str) -> str:
     cat = st.sidebar.selectbox("Category", ["All"] + sorted(catalog()["m5_category_code"].unique()), key=f"c{key}")
     df = catalog(None if cat == "All" else cat)
+    names = df.set_index("product_id")["simulated_name"].to_dict()
     return st.selectbox("Product", df["product_id"].tolist(), key=f"p{key}",
-                        format_func=lambda x: f"{x} · {df.set_index('product_id').loc[x, 'simulated_name']}")
+                        format_func=lambda x: display_product_name(names[x]))
 
 
 def constraint_inputs(prefix: str) -> dict:
@@ -120,21 +130,25 @@ if page == "Overview":
     cat = st.selectbox("Category", ["All"] + sorted(catalog()["m5_category_code"].unique()))
     n = st.slider("Products to evaluate", 10, 500, 100, 10)
     res = P.batch(category=None if cat == "All" else cat, limit=n)
-    df = pd.DataFrame(res["results"])[["product_id", "category", "current_price", "recommended_price", "price_change_pct",
-                                       "profit_change_pct", "status", "binding_constraints"]]
+    df = pd.DataFrame(res["results"])
+    df["product_name"] = df["product_name"].map(display_product_name)
+    df = df.rename(columns={"product_name": "Product"})[
+        ["Product", "current_price", "recommended_price", "price_change_pct",
+         "profit_change_pct", "status", "binding_constraints"]
+    ]
     a, b, c = st.columns(3)
     a.metric("Products", res["n_products"]); b.metric("Price changes proposed", res["n_changed"])
     c.metric("Constraint conflicts", res["n_infeasible"])
     show_df(df)
 
-elif page == "Product":
-    st.header("Product inspector")
-    pid = pick_product("prod")
-    st.json(P.get_product(pid))
-    hist = P.history(product_id=pid, limit=20)
-    if hist:
-        st.subheader("Recent recommendations")
-        show_df(pd.DataFrame(hist)[["id", "created_at", "status", "current_price", "recommended_price"]])
+# elif page == "Product":
+#     st.header("Product inspector")
+#     pid = pick_product("prod")
+#     st.json(P.get_product(pid))
+#     hist = P.history(product_id=pid, limit=20)
+#     if hist:
+#         st.subheader("Recent recommendations")
+#         show_df(pd.DataFrame(hist)[["id", "created_at", "status", "current_price", "recommended_price"]])
 
 elif page == "Pricing simulator":
     st.header("Pricing simulator")
@@ -156,29 +170,28 @@ elif page == "Pricing simulator":
     except AppError as e:
         st.error(e.message)
 
-elif page in ("Demand curve", "Revenue / profit simulation", "Price comparison"):
+elif page in ("Demand curve", "Revenue / profit simulation"):
     st.header(page)
     pid = pick_product(page[:3])
     cons = constraint_inputs(page[:3])
     mode = st.selectbox("Demand mode", ["hybrid", "ml", "elasticity"], key="dm" + page[:3])
-    if page == "Price comparison":
-        res = P.batch(category=None, limit=40, constraints=cons, demand_mode=mode)
-        df = pd.DataFrame(res["results"]).head(25)
-        fig = go.Figure([go.Bar(name="Current", x=df["product_id"], y=df["current_price"]),
-                         go.Bar(name="Recommended", x=df["product_id"], y=df["recommended_price"])])
-        fig.update_layout(barmode="group", height=420)
-        show_fig(fig)
-        show_df(df[["product_id", "current_price", "recommended_price", "price_change_pct", "status"]])
+    # if page == "Price comparison":
+    #     res = P.batch(category=None, limit=40, constraints=cons, demand_mode=mode)
+    #     df = pd.DataFrame(res["results"]).head(25)
+    #     fig = go.Figure([go.Bar(name="Current", x=df["product_id"], y=df["current_price"]),
+    #                      go.Bar(name="Recommended", x=df["product_id"], y=df["recommended_price"])])
+    #     fig.update_layout(barmode="group", height=420)
+    #     show_fig(fig)
+    #     show_df(df[["product_id", "current_price", "recommended_price", "price_change_pct", "status"]])
+    rec = simulate(pid, {}, cons, mode)
+    show_rec(rec)
+    cv = rec["curve"]
+    if page == "Demand curve":
+        show_fig(curve_fig(rec, "demand", "Expected weekly demand"))
+        st.caption(f"Curve source: {rec['curve_source']}. Model estimate under observational data; not causal.")
     else:
-        rec = simulate(pid, {}, cons, mode)
-        show_rec(rec)
-        cv = rec["curve"]
-        if page == "Demand curve":
-            show_fig(curve_fig(rec, "demand", "Expected weekly demand"))
-            st.caption(f"Curve source: {rec['curve_source']}. Model estimate under observational data; not causal.")
-        else:
-            show_fig(curve_fig(rec, "revenue", "Expected revenue"))
-            show_fig(curve_fig(rec, "profit", "Expected profit"))
+        show_fig(curve_fig(rec, "revenue", "Expected revenue"))
+        show_fig(curve_fig(rec, "profit", "Expected profit"))
 
 elif page == "Recommendation history":
     st.header("Recommendation history & approval")
@@ -187,8 +200,12 @@ elif page == "Recommendation history":
     if not items:
         st.info("No recommendations yet. Save one from the Pricing simulator.")
     else:
-        show_df(pd.DataFrame(items)[["id", "created_at", "product_id", "status", "current_price",
-                                          "recommended_price", "decided_by", "decided_at"]])
+        history = pd.DataFrame(items)
+        history["product_name"] = history["payload"].map(
+            lambda payload: display_product_name(payload.get("product_name", "Unknown product")))
+        history = history.rename(columns={"product_name": "Product"})
+        show_df(history[["id", "created_at", "Product", "status", "current_price",
+                        "recommended_price", "decided_by", "decided_at"]])
         pend = [i for i in items if i["status"] == "pending"]
         if pend:
             sel = st.selectbox("Pending recommendation", [i["id"] for i in pend])
