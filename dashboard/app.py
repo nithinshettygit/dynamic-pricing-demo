@@ -229,8 +229,13 @@ else:
     st.subheader("Backtest (counterfactual estimates)")
     if m["backtest"]:
         sc = m["backtest"]["scenarios"]
-        show_df(pd.DataFrame(sc).T[["revenue", "profit", "average_margin", "inventory_turnover_period",
-                                         "n_constraint_violations"]])
+        turnover_col = "Inventory turns (test period)"
+        backtest_df = pd.DataFrame(sc).T[
+            ["revenue", "profit", "average_margin", "inventory_turnover_period", "n_constraint_violations"]
+        ].rename(columns={"inventory_turnover_period": turnover_col})
+        show_df(backtest_df, column_config={
+            turnover_col: st.column_config.NumberColumn(format="%.2fx")
+        })
         st.caption(m["backtest"]["disclaimer"])
     else:
         st.info("No backtest summary in this bundle.")

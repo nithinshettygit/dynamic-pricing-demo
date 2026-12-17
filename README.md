@@ -23,7 +23,7 @@ Colab (heavy)                                   Local (light, no retraining)
 Notebooks are thin wrappers over `src/` (`python -m src.pipeline`), so the same code is the optional CPU path.
 
 ## Repository layout
-`src/data` ingestion, validation, cleaning, taxonomy, synthetic context · `src/features` leakage-safe features · `src/models` demand models, elasticity, artifact bundles · `src/optimization` constraints, optimiser, demand curves, rules, explanations · `src/evaluation` backtest, sensitivity, bandit simulation · `src/services` service layer + history/approval repository · `api/` FastAPI · `dashboard/` Streamlit · `notebooks/` Colab · `configs/settings.yml` · `tests/`
+`src/data` ingestion, validation, cleaning, taxonomy, synthetic context · `src/features` leakage-safe features · `src/models` demand models, elasticity, artifact bundles · `src/optimization` constraints, optimiser, demand curves, rules, explanations · `src/evaluation` backtest, sensitivity · `src/services` service layer + history/approval repository · `api/` FastAPI · `dashboard/` Streamlit · `notebooks/` Colab · `configs/settings.yml` · `tests/`
 
 ## End-to-end workflow
 
