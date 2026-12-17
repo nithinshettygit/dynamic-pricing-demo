@@ -44,7 +44,6 @@ The current M5 scope is store `CA_1`, source categories `FOODS`, `HOBBIES`, and 
 
 - `src/evaluation/`
   - `backtest.py`: Compares pricing strategies over time.
-  - `bandit_sim.py`: Simulates demand and bandit experiments.
   - `sensitivity.py`: Tests cost, inventory, and response sensitivity.
 
 - `src/services/`
