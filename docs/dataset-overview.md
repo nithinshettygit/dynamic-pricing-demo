@@ -19,8 +19,10 @@ from the cleaned training panel according to the cleaning rules.
 
 ## Generated fields
 
-The M5 data does not contain unit costs, inventory, competitor prices, or
-product floors and ceilings. The project generates seeded synthetic business
+The M5 data does not contain
+unit costs, inventory, competitor prices, or
+product floors and ceilings. 
+The project generates seeded synthetic business
 context for those fields. These fields are clearly prefixed with `synthetic_`
 and are not presented as real observations.
 
