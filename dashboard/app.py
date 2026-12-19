@@ -32,6 +32,11 @@ st.markdown(
     [data-testid="stMetricValue"] {
         font-size: 2.25rem !important;
     }
+    [data-testid="stMetricLabel"] p {
+        font-size: 0.9rem !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere !important;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -99,6 +104,13 @@ def display_product_name(name: str) -> str:
     return name.removeprefix("[SIMULATED] ").replace(" (SIM-", " - SIM-").removesuffix(")")
 
 
+def currency_delta(current: float, recommended: float, change_pct: float | None) -> str:
+    delta = recommended - current
+    sign = "+" if delta >= 0 else "-"
+    percentage = f"{change_pct:+.1%}" if change_pct is not None else "n/a"
+    return f"{sign}${abs(delta):,.2f} ({percentage})"
+
+
 def pick_product(key: str) -> str:
     cat = st.sidebar.selectbox("Category", ["All"] + sorted(catalog()["m5_category_code"].unique()), key=f"c{key}")
     df = catalog(None if cat == "All" else cat)
@@ -149,61 +161,181 @@ def curve_fig(rec: dict, ycol: str, title: str) -> go.Figure:
         and upper is not None
         and lower <= upper
     )
-    feasible_mask = [feasible and lower <= price <= upper for price in prices]
     fig = go.Figure()
     fig.add_trace(go.Scatter(
-        x=[price if ok else None for price, ok in zip(prices, feasible_mask)],
-        y=[value if ok else None for value, ok in zip(values, feasible_mask)],
-        mode="lines+markers", name=f"{title} (feasible)", line=dict(color="#16803c"),
-        connectgaps=False,
+        x=prices,
+        y=values,
+        mode="lines+markers",
+        name=title,
+        line=dict(color="#38bdf8", width=3, shape="linear"),
+        marker=dict(color="#38bdf8", size=5, line=dict(color="#0b1220", width=1)),
+        hovertemplate=f"Price: $%{{x:,.2f}}<br>{title}: %{{y:,.2f}}<extra></extra>"
+        if ycol == "demand"
+        else f"Price: $%{{x:,.2f}}<br>{title}: $%{{y:,.2f}}<extra></extra>",
     ))
-    fig.add_trace(go.Scatter(
-        x=[price if not ok else None for price, ok in zip(prices, feasible_mask)],
-        y=[value if not ok else None for value, ok in zip(values, feasible_mask)],
-        mode="lines+markers", name=f"{title} (infeasible)", line=dict(color="#8b9098", dash="dot"),
-        connectgaps=False,
-    ))
+
+    current_value = rec[f"expected_{ycol}_current"]
+    recommended_value = rec[f"expected_{ycol}_recommended"]
+    for label, price, value, color, symbol in (
+        ("Current", rec["current_price"], current_value, "#4ade80", "circle"),
+        ("Recommended", rec["recommended_price"], recommended_value, "#fb7185", "diamond"),
+    ):
+        fig.add_trace(go.Scatter(
+            x=[price],
+            y=[value],
+            mode="markers",
+            name=f"{label}: ${price:,.2f}",
+            marker=dict(color=color, size=11, symbol=symbol,
+                        line=dict(color="#0b1220", width=1.5)),
+            hovertemplate=f"{label} price: $%{{x:,.2f}}<br>{title}: "
+                          + ("%{y:,.2f}" if ycol == "demand" else "$%{y:,.2f}")
+                          + "<extra></extra>",
+        ))
+
     x_min, x_max = min(prices), max(prices)
     if feasible:
         feasible_min, feasible_max = max(x_min, lower), min(x_max, upper)
         if feasible_min <= feasible_max:
-            fig.add_vrect(x0=feasible_min, x1=feasible_max,
-                          fillcolor="green", opacity=0.08, line_width=0,
-                          annotation_text="Feasible interval", annotation_position="top left")
+            fig.add_vrect(
+                x0=feasible_min, x1=feasible_max,
+                fillcolor="rgba(34, 197, 94, 0.12)", line_width=0, layer="below",
+            )
+            if x_min < lower:
+                fig.add_vrect(
+                    x0=x_min, x1=min(lower, x_max),
+                    fillcolor="rgba(239, 68, 68, 0.10)", line_width=0, layer="below",
+                )
+            if upper < x_max:
+                fig.add_vrect(
+                    x0=max(upper, x_min), x1=x_max,
+                    fillcolor="rgba(239, 68, 68, 0.10)", line_width=0, layer="below",
+                )
         else:
-            fig.add_vrect(x0=x_min, x1=x_max, fillcolor="red", opacity=0.08,
-                          line_width=0, annotation_text="No feasible price in plotted range",
-                          annotation_position="top left")
-        if lower > x_min:
-            fig.add_vrect(x0=x_min, x1=min(lower, x_max), fillcolor="red", opacity=0.08,
-                          line_width=0, annotation_text="Infeasible", annotation_position="top left")
-        if upper < x_max:
-            fig.add_vrect(x0=max(upper, x_min), x1=x_max, fillcolor="red", opacity=0.08,
-                          line_width=0, annotation_text="Infeasible", annotation_position="top right")
+            fig.add_vrect(
+                x0=x_min, x1=x_max,
+                fillcolor="rgba(239, 68, 68, 0.10)", line_width=0, layer="below",
+            )
     else:
-        fig.add_vrect(x0=x_min, x1=x_max, fillcolor="red", opacity=0.08,
-                      line_width=0, annotation_text="No feasible price", annotation_position="top left")
+        fig.add_vrect(
+            x0=x_min, x1=x_max,
+            fillcolor="rgba(239, 68, 68, 0.10)", line_width=0, layer="below",
+        )
 
-    current_color = "red" if rec["current_price_violations"] else "#555b66"
-    fig.add_vline(x=rec["current_price"], line_dash="dash", line_color=current_color,
-                  annotation_text="current")
-    rec_feasible = rec["status"] != "infeasible_hold" and not rec["constraint_violations"]
-    rec_label = "recommended" if rec_feasible else "held (infeasible)"
-    fig.add_vline(x=rec["recommended_price"], line_color="green" if rec_feasible else "red",
-                  annotation_text=rec_label)
-    if ycol == "profit":
-        fig.add_trace(go.Scatter(
-            x=[rec["current_price"], rec["recommended_price"]],
-            y=[rec["expected_profit_current"], rec["expected_profit_recommended"]],
-            mode="markers+text", text=["Current profit", "Recommended profit"],
-            textposition="top center", name="Current / recommended profit",
-            marker=dict(color=["#555b66", "green" if rec_feasible else "red"], size=10),
-        ))
+    fig.add_vline(
+        x=rec["current_price"],
+        line=dict(color="#4ade80", width=2, dash="dot"),
+    )
+    fig.add_vline(
+        x=rec["recommended_price"],
+        line=dict(color="#fb7185", width=2, dash="dash"),
+    )
+    fig.add_annotation(
+        x=rec["current_price"], y=1.04, xref="x", yref="paper",
+        text=f"Current ${rec['current_price']:,.2f}",
+        showarrow=False, xanchor="right", font=dict(color="#4ade80", size=13),
+    )
+    fig.add_annotation(
+        x=rec["recommended_price"], y=1.13, xref="x", yref="paper",
+        text=f"Recommended ${rec['recommended_price']:,.2f}",
+        showarrow=False, xanchor="left", font=dict(color="#fb7185", size=13),
+    )
+
+    is_money = ycol != "demand"
     fig.update_layout(
-        title=f"{title} - {rec['status'].replace('_', ' ').title()}",
-        xaxis_title="Price", yaxis_title=title, height=420, margin=dict(t=55),
+        template="plotly_dark",
+        title=dict(text=title, x=0.02, y=0.98, xanchor="left"),
+        xaxis=dict(
+            title="Price ($)", tickprefix="$", tickformat=",.2f",
+            range=[x_min, x_max], showgrid=True,
+            gridcolor="rgba(148, 163, 184, 0.18)", zeroline=False,
+        ),
+        yaxis=dict(
+            title=f"{title} ($)" if is_money else f"{title} (units)",
+            tickprefix="$" if is_money else "",
+            tickformat=",.2f",
+            showgrid=True, gridcolor="rgba(148, 163, 184, 0.18)", zeroline=False,
+        ),
+        height=470,
+        autosize=True,
+        hovermode="x unified",
+        hoverlabel=dict(bgcolor="#111827", font_size=14),
+        font=dict(size=14, color="#e5e7eb"),
+        legend=dict(
+            orientation="h", x=0.5, xanchor="center", y=-0.24,
+            bgcolor="rgba(17, 24, 39, 0.7)", borderwidth=0,
+        ),
+        margin=dict(t=125, b=100, l=80, r=30),
     )
     return fig
+
+
+def pricing_bound_candidates(rec: dict, constraints: dict, product: dict) -> tuple[dict, dict]:
+    current = rec["current_price"]
+    cost = rec["unit_cost"]
+    max_change = constraints["max_price_change_pct"]
+    margin = constraints["min_margin_pct"]
+    competitor = rec.get("competitor_price")
+    competitor_band = constraints.get("competitor_band_pct")
+
+    lower = {
+        "Minimum margin": cost / (1 - margin),
+        "Maximum price decrease": current * (1 - max_change),
+    }
+    upper = {
+        "Maximum price increase": current * (1 + max_change),
+    }
+
+    floor = product.get("synthetic_price_floor")
+    ceiling = product.get("synthetic_price_ceiling")
+    if floor is not None and pd.notna(floor):
+        lower["Product price floor"] = float(floor)
+    if ceiling is not None and pd.notna(ceiling):
+        upper["Product price ceiling"] = float(ceiling)
+    if competitor is not None and pd.notna(competitor) and competitor_band is not None:
+        lower["Competitor lower band"] = competitor * (1 - competitor_band)
+        upper["Competitor upper band"] = competitor * (1 + competitor_band)
+    return lower, upper
+
+
+def show_pricing_bound_summary(rec: dict, constraints: dict, product: dict) -> None:
+    lower_candidates, upper_candidates = pricing_bound_candidates(rec, constraints, product)
+    raw_lower = max(lower_candidates.values()) if lower_candidates else None
+    raw_upper = min(upper_candidates.values()) if upper_candidates else None
+    lower_drivers = [
+        name for name, value in lower_candidates.items()
+        if raw_lower is not None and abs(value - raw_lower) <= 1e-6 * max(1.0, abs(raw_lower))
+    ]
+    upper_drivers = [
+        name for name, value in upper_candidates.items()
+        if raw_upper is not None and abs(value - raw_upper) <= 1e-6 * max(1.0, abs(raw_upper))
+    ]
+
+    with st.expander("Active Pricing Constraints"):
+        if rec["lower_bound"] is None or rec["upper_bound"] is None:
+            st.markdown("**Feasible interval:** none; no price satisfies all active constraints.")
+        else:
+            increment = S.cfg["pricing"]["price_increment"]
+            st.markdown(
+                f"**Feasible interval:** ${rec['lower_bound']:,.2f} to "
+                f"${rec['upper_bound']:,.2f} (price increment ${increment:.2f})"
+            )
+
+        if raw_lower is not None:
+            st.markdown(
+                f"**Lower bound driver(s):** {', '.join(lower_drivers)} "
+                f"(raw threshold ${raw_lower:,.2f}; rounded up to the price increment)."
+            )
+            st.caption("Lower thresholds: " + " · ".join(
+                f"{name}: ${value:,.2f}" for name, value in lower_candidates.items()
+            ))
+        if raw_upper is not None:
+            st.markdown(
+                f"**Upper bound driver(s):** {', '.join(upper_drivers)} "
+                f"(raw threshold ${raw_upper:,.2f}; rounded down to the price increment)."
+            )
+            st.caption("Upper thresholds: " + " · ".join(
+                f"{name}: ${value:,.2f}" for name, value in upper_candidates.items()
+            ))
 
 
 def simulate(pid: str, overrides: dict, cons: dict, mode: str | None) -> dict:
@@ -251,7 +383,10 @@ elif page == "Pricing simulator":
         show_rec(rec)
         st.subheader("Demand curve")
         show_fig(curve_fig(rec, "demand", "Expected weekly demand"))
-        st.caption(f"Curve source: {rec['curve_source']}. Model estimate under observational data; not causal.")
+        st.caption(
+            "Green shading marks feasible prices; red shading marks infeasible prices. "
+            f"Curve source: {rec['curve_source']}. Model estimate under observational data; not causal."
+        )
         if st.button("Save as pending recommendation"):
             saved = P.recommend(pid, ov, cons, mode, save=True)
             st.success(f"Saved as pending #{saved['history_id']} (approve on the history page).")
@@ -263,18 +398,50 @@ elif page == "Revenue / profit simulation":
     pid = pick_product(page[:3])
     cons = constraint_inputs(page[:3])
     mode = st.selectbox("Demand mode", ["hybrid", "ml", "elasticity"], key="dm" + page[:3])
-    # if page == "Price comparison":
-    #     res = P.batch(category=None, limit=40, constraints=cons, demand_mode=mode)
-    #     df = pd.DataFrame(res["results"]).head(25)
-    #     fig = go.Figure([go.Bar(name="Current", x=df["product_id"], y=df["current_price"]),
-    #                      go.Bar(name="Recommended", x=df["product_id"], y=df["recommended_price"])])
-    #     fig.update_layout(barmode="group", height=420)
-    #     show_fig(fig)
-    #     show_df(df[["product_id", "current_price", "recommended_price", "price_change_pct", "status"]])
+    product = P.get_product(pid)
     rec = simulate(pid, {}, cons, mode)
-    show_rec(rec)
-    show_fig(curve_fig(rec, "revenue", "Expected revenue"))
-    show_fig(curve_fig(rec, "profit", "Expected profit"))
+    current_price = rec["current_price"]
+    recommended_price = rec["recommended_price"]
+    metric_revenue, metric_profit = rec["revenue_change_pct"], rec["profit_change_pct"]
+    st.subheader("Recommendation at a glance")
+    current_metric, recommended_metric, revenue_metric, profit_metric = st.columns(4)
+    current_metric.metric("Current Price", f"${current_price:,.2f}")
+    recommended_metric.metric(
+        "Recommended Price",
+        f"${recommended_price:,.2f}",
+        currency_delta(current_price, recommended_price, rec["price_change_pct"]),
+    )
+    revenue_metric.metric(
+        "Expected Revenue at Recommended Price",
+        f"${rec['expected_revenue_recommended']:,.2f}",
+        currency_delta(
+            rec["expected_revenue_current"],
+            rec["expected_revenue_recommended"],
+            metric_revenue,
+        ),
+    )
+    profit_metric.metric(
+        "Expected Profit at Recommended Price",
+        f"${rec['expected_profit_recommended']:,.2f}",
+        currency_delta(
+            rec["expected_profit_current"],
+            rec["expected_profit_recommended"],
+            metric_profit,
+        ),
+    )
+
+    st.caption(f"Status: {rec['status'].replace('_', ' ').title()} — {rec['recommendation_reason']}")
+    for warning in rec["warnings"]:
+        st.warning(warning)
+    if rec["constraint_violations"]:
+        st.error("Constraint violations: " + ", ".join(rec["constraint_violations"]))
+
+    st.subheader("Expected Revenue vs. Price")
+    show_fig(curve_fig(rec, "revenue", "Expected Revenue"))
+    st.subheader("Expected Profit vs. Price")
+    show_fig(curve_fig(rec, "profit", "Expected Profit"))
+    st.caption("Green shading marks feasible prices; red shading marks prices outside the active constraints.")
+    show_pricing_bound_summary(rec, cons, product)
 
 elif page == "Recommendation history":
     st.header("Recommendation history & approval")
