@@ -12,12 +12,19 @@ _LABELS = {
     "price_floor": "the product price floor", "competitor_band": "the competitor price band",
     "max_increase": "the maximum price-increase limit", "price_ceiling": "the product price ceiling",
     "inventory_limit": "available inventory (demand exceeds stock)",
+    "below_min_margin": "the minimum-margin requirement",
+    "below_max_decrease": "the maximum price-decrease limit",
+    "below_price_floor": "the product price floor",
+    "below_competitor_band": "the lower competitor price limit",
+    "above_max_increase": "the maximum price-increase limit",
+    "above_price_ceiling": "the product price ceiling",
+    "above_competitor_band": "the upper competitor price limit",
 }
 
 
 def build_explanation(rec: dict[str, Any], extra: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Return (explanation lines, warnings) for one recommendation."""
-    ex: list[str] = []
+    ex: list[str] = [rec["recommendation_reason"]]
     warn: list[str] = []
     cur, new, chg = rec["current_price"], rec["recommended_price"], rec["price_change_pct"]
     obj = rec["objective"]
@@ -25,13 +32,12 @@ def build_explanation(rec: dict[str, Any], extra: dict[str, Any]) -> tuple[list[
     if rec["status"] == "infeasible_hold":
         ex.append("No price satisfies all constraints at once, so the current price is kept.")
         if rec["current_price_violations"]:
-            ex.append("The current price itself violates: " + ", ".join(rec["current_price_violations"]) + ".")
+            violations = [_LABELS.get(k, k) for k in rec["current_price_violations"]]
+            ex.append("The current price itself violates: " + ", ".join(violations) + ".")
         ex.append("Relax a constraint (e.g. allow a larger price change) or review cost/competitor inputs.")
-    elif rec["status"] == "no_change":
-        ex.append(f"Keep the price at {cur:.2f}: no feasible alternative improves expected {obj}.")
-    else:
+    elif rec["status"] in ("optimized", "constraint_driven"):
         direction = "Raise" if new > cur else "Lower"
-        ex.append(f"{direction} price from {cur:.2f} to {new:.2f} ({chg:+.1%}) to maximise expected {obj}.")
+        ex.append(f"{direction} price from {cur:.2f} to {new:.2f} ({chg:+.1%}) for expected {obj}.")
         pc, rc = rec["profit_change_pct"], rec["revenue_change_pct"]
         ex.append(f"Model-estimated change vs current price: profit {pc:+.1%}, revenue {rc:+.1%}."
                   if pc is not None and rc is not None else "Estimated change vs current price is not defined (zero baseline).")

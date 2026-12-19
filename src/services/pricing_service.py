@@ -161,7 +161,7 @@ class PricingService:
         if save:
             for r in recs:
                 r["history_id"] = self.repo.save(r, "batch")
-        changed = [r for r in recs if r["status"] == "optimized"]
+        changed = [r for r in recs if r["status"] in ("optimized", "constraint_driven")]
         return {"n_products": len(recs), "n_changed": len(changed),
                 "n_infeasible": sum(r["status"] == "infeasible_hold" for r in recs),
                 "n_constraint_violations": sum(bool(r["constraint_violations"]) for r in recs),

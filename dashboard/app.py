@@ -18,6 +18,24 @@ from src.services.errors import AppError
 from src.services.factory import build_services
 
 st.set_page_config(page_title="Dynamic Pricing POC", layout="wide")
+st.markdown(
+    """
+    <style>
+    html {
+        font-size: 18px !important;
+    }
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stMetricLabel"],
+    [data-testid="stCaptionContainer"] {
+        font-size: 1.05rem !important;
+    }
+    [data-testid="stMetricValue"] {
+        font-size: 2.25rem !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 @st.cache_resource
@@ -36,6 +54,7 @@ def show_df(df, **kw):
 
 def show_fig(fig):
     """st.plotly_chart across Streamlit versions."""
+    fig.update_layout(font=dict(size=16), title_font=dict(size=20))
     try:
         st.plotly_chart(fig, width="stretch")
     except TypeError:
@@ -50,7 +69,6 @@ page = st.sidebar.radio("Page", [
     "Overview",
     # "Product",
     "Pricing simulator",
-    "Demand curve",
     # "Price comparison",
     "Revenue / profit simulation",
     "Recommendation history",
@@ -99,11 +117,20 @@ def constraint_inputs(prefix: str) -> dict:
 
 
 def show_rec(rec: dict) -> None:
-    a, b, c, d = st.columns(4)
+    a, b, c, d, e = st.columns(5)
     a.metric("Current price", f"{rec['current_price']:.2f}")
     b.metric("Recommended", f"{rec['recommended_price']:.2f}", f"{(rec['price_change_pct'] or 0):+.1%}")
-    c.metric("Est. profit change", f"{(rec['profit_change_pct'] or 0):+.1%}")
-    d.metric("Status", rec["status"])
+    profit_change = rec["profit_change_pct"]
+    profit_delta = f"{profit_change:+.1%}" if profit_change is not None else "n/a"
+    c.metric("Expected profit (current -> recommended)",
+             f"{rec['expected_profit_current']:.2f} -> {rec['expected_profit_recommended']:.2f}",
+             profit_delta)
+    revenue_change = rec["revenue_change_pct"]
+    revenue_delta = f"{revenue_change:+.1%}" if revenue_change is not None else "n/a"
+    d.metric("Expected revenue (current -> recommended)",
+             f"{rec['expected_revenue_current']:.2f} -> {rec['expected_revenue_recommended']:.2f}",
+             revenue_delta)
+    e.metric("Status", rec["status"].replace("_", " ").title())
     for line in rec["explanation"]:
         st.write("• " + line)
     for w in rec["warnings"]:
@@ -114,10 +141,68 @@ def show_rec(rec: dict) -> None:
 
 def curve_fig(rec: dict, ycol: str, title: str) -> go.Figure:
     cv = rec["curve"]
-    fig = go.Figure(go.Scatter(x=cv["prices"], y=cv[ycol], mode="lines+markers", name=title))
-    fig.add_vline(x=rec["current_price"], line_dash="dash", annotation_text="current")
-    fig.add_vline(x=rec["recommended_price"], line_color="green", annotation_text="recommended")
-    fig.update_layout(xaxis_title="Price", yaxis_title=title, height=380, margin=dict(t=30))
+    prices, values = cv["prices"], cv[ycol]
+    lower, upper = rec["lower_bound"], rec["upper_bound"]
+    feasible = (
+        rec["status"] != "infeasible_hold"
+        and lower is not None
+        and upper is not None
+        and lower <= upper
+    )
+    feasible_mask = [feasible and lower <= price <= upper for price in prices]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=[price if ok else None for price, ok in zip(prices, feasible_mask)],
+        y=[value if ok else None for value, ok in zip(values, feasible_mask)],
+        mode="lines+markers", name=f"{title} (feasible)", line=dict(color="#16803c"),
+        connectgaps=False,
+    ))
+    fig.add_trace(go.Scatter(
+        x=[price if not ok else None for price, ok in zip(prices, feasible_mask)],
+        y=[value if not ok else None for value, ok in zip(values, feasible_mask)],
+        mode="lines+markers", name=f"{title} (infeasible)", line=dict(color="#8b9098", dash="dot"),
+        connectgaps=False,
+    ))
+    x_min, x_max = min(prices), max(prices)
+    if feasible:
+        feasible_min, feasible_max = max(x_min, lower), min(x_max, upper)
+        if feasible_min <= feasible_max:
+            fig.add_vrect(x0=feasible_min, x1=feasible_max,
+                          fillcolor="green", opacity=0.08, line_width=0,
+                          annotation_text="Feasible interval", annotation_position="top left")
+        else:
+            fig.add_vrect(x0=x_min, x1=x_max, fillcolor="red", opacity=0.08,
+                          line_width=0, annotation_text="No feasible price in plotted range",
+                          annotation_position="top left")
+        if lower > x_min:
+            fig.add_vrect(x0=x_min, x1=min(lower, x_max), fillcolor="red", opacity=0.08,
+                          line_width=0, annotation_text="Infeasible", annotation_position="top left")
+        if upper < x_max:
+            fig.add_vrect(x0=max(upper, x_min), x1=x_max, fillcolor="red", opacity=0.08,
+                          line_width=0, annotation_text="Infeasible", annotation_position="top right")
+    else:
+        fig.add_vrect(x0=x_min, x1=x_max, fillcolor="red", opacity=0.08,
+                      line_width=0, annotation_text="No feasible price", annotation_position="top left")
+
+    current_color = "red" if rec["current_price_violations"] else "#555b66"
+    fig.add_vline(x=rec["current_price"], line_dash="dash", line_color=current_color,
+                  annotation_text="current")
+    rec_feasible = rec["status"] != "infeasible_hold" and not rec["constraint_violations"]
+    rec_label = "recommended" if rec_feasible else "held (infeasible)"
+    fig.add_vline(x=rec["recommended_price"], line_color="green" if rec_feasible else "red",
+                  annotation_text=rec_label)
+    if ycol == "profit":
+        fig.add_trace(go.Scatter(
+            x=[rec["current_price"], rec["recommended_price"]],
+            y=[rec["expected_profit_current"], rec["expected_profit_recommended"]],
+            mode="markers+text", text=["Current profit", "Recommended profit"],
+            textposition="top center", name="Current / recommended profit",
+            marker=dict(color=["#555b66", "green" if rec_feasible else "red"], size=10),
+        ))
+    fig.update_layout(
+        title=f"{title} - {rec['status'].replace('_', ' ').title()}",
+        xaxis_title="Price", yaxis_title=title, height=420, margin=dict(t=55),
+    )
     return fig
 
 
@@ -164,13 +249,16 @@ elif page == "Pricing simulator":
     try:
         rec = simulate(pid, ov, cons, mode)
         show_rec(rec)
+        st.subheader("Demand curve")
+        show_fig(curve_fig(rec, "demand", "Expected weekly demand"))
+        st.caption(f"Curve source: {rec['curve_source']}. Model estimate under observational data; not causal.")
         if st.button("Save as pending recommendation"):
             saved = P.recommend(pid, ov, cons, mode, save=True)
             st.success(f"Saved as pending #{saved['history_id']} (approve on the history page).")
     except AppError as e:
         st.error(e.message)
 
-elif page in ("Demand curve", "Revenue / profit simulation"):
+elif page == "Revenue / profit simulation":
     st.header(page)
     pid = pick_product(page[:3])
     cons = constraint_inputs(page[:3])
@@ -185,13 +273,8 @@ elif page in ("Demand curve", "Revenue / profit simulation"):
     #     show_df(df[["product_id", "current_price", "recommended_price", "price_change_pct", "status"]])
     rec = simulate(pid, {}, cons, mode)
     show_rec(rec)
-    cv = rec["curve"]
-    if page == "Demand curve":
-        show_fig(curve_fig(rec, "demand", "Expected weekly demand"))
-        st.caption(f"Curve source: {rec['curve_source']}. Model estimate under observational data; not causal.")
-    else:
-        show_fig(curve_fig(rec, "revenue", "Expected revenue"))
-        show_fig(curve_fig(rec, "profit", "Expected profit"))
+    show_fig(curve_fig(rec, "revenue", "Expected revenue"))
+    show_fig(curve_fig(rec, "profit", "Expected profit"))
 
 elif page == "Recommendation history":
     st.header("Recommendation history & approval")
@@ -224,8 +307,8 @@ else:
     dm = m["demand_metrics"] or {}
     if "val" in dm:
         show_df(pd.DataFrame({s: dm[s]["aggregate"] for s in ("train", "val", "test") if s in dm}).T)
-    st.subheader("Elasticity sources")
-    st.json(m["elasticity_source_counts"])
+    # st.subheader("Elasticity sources")
+    # st.json(m["elasticity_source_counts"])
     st.subheader("Backtest (counterfactual estimates)")
     if m["backtest"]:
         sc = m["backtest"]["scenarios"]
@@ -239,6 +322,6 @@ else:
         st.caption(m["backtest"]["disclaimer"])
     else:
         st.info("No backtest summary in this bundle.")
-    st.subheader("Caveats")
-    for c in m["caveats"] or []:
-        st.write("• " + c)
+    # st.subheader("Caveats")
+    # for c in m["caveats"] or []:
+    #     st.write("• " + c)
