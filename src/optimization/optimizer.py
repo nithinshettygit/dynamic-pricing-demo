@@ -20,6 +20,17 @@ def _pct(new: float, old: float) -> float | None:
     return float((new - old) / abs(old)) if abs(old) > 1e-9 else None
 
 
+def _impact(label: str, current: float, recommended: float) -> str:
+    change = _pct(recommended, current)
+    if change is None:
+        return (
+            f"Expected {label} changes from {current:.2f} to {recommended:.2f}; "
+            "percentage change is undefined for a zero current value."
+        )
+    direction = "increases" if change > 0 else "decreases" if change < 0 else "is unchanged"
+    return f"Expected {label} {direction} by {abs(change):.1%} versus the actual current price."
+
+
 def _objective(price, demand, inv, cost, objective):
     sold = np.minimum(np.maximum(demand, 0.0), inv)
     return (price - cost) * sold if objective == "profit" else price * sold
@@ -30,15 +41,18 @@ def optimize_grid(demand_fn: DemandFn, current, cost, inventory, bounds: dict[st
     """Evaluate a feasible candidate grid per product and pick the best price.
 
     Infeasible rows (no price satisfies all constraints) are held at the current
-    price. Ties are resolved toward the current price (avoid needless changes).
+    price. A feasible current price is included exactly; ties favor it.
     """
     current = np.asarray(current, float)
     feas = bounds["feasible"]
     lo = np.where(feas, bounds["lo"], current)
     hi = np.where(feas, bounds["hi"], current)
     grid = np.linspace(0, 1, n_candidates)[None, :] * (hi - lo)[:, None] + lo[:, None]
-    cands = np.concatenate([grid, np.clip(current, lo, hi)[:, None]], axis=1)
-    cands = np.round(np.clip(np.round(cands / increment) * increment, lo[:, None], hi[:, None]), 6)
+    grid = np.round(np.clip(np.round(grid / increment) * increment, lo[:, None], hi[:, None]), 6)
+    current_violations = violation_masks(current, bounds)
+    current_feasible = feas & ~np.any(np.stack(list(current_violations.values())), axis=0)
+    current_candidate = np.where(current_feasible, current, lo)
+    cands = np.concatenate([grid, current_candidate[:, None]], axis=1)
     cands = np.where(feas[:, None], cands, current[:, None])
     demand = np.maximum(demand_fn(cands), 0.0)
     inv = np.where(np.isnan(inventory), np.inf, np.asarray(inventory, float))[:, None]
@@ -117,6 +131,23 @@ class PriceOptimizer:
         out: list[dict[str, Any]] = []
         for i in range(n):
             feas = bool(b["feasible"][i])
+            current_violations = [k for k, m in viol_cur.items() if bool(m[i])]
+            current_feasible = feas and not current_violations
+            revenue_current = cur[i] * u_cur[i]
+            profit_current = (cur[i] - cost[i]) * u_cur[i]
+            revenue_recommended = price[i] * u_rec[i]
+            profit_recommended = (price[i] - cost[i]) * u_rec[i]
+            current_objective = profit_current if c.objective == "profit" else revenue_current
+            recommended_objective = profit_recommended if c.objective == "profit" else revenue_recommended
+            improvement_tolerance = 1e-9 * max(1.0, abs(current_objective))
+
+            if current_feasible and recommended_objective <= current_objective + improvement_tolerance:
+                price[i] = cur[i]
+                d_rec[i], u_rec[i] = d_cur[i], u_cur[i]
+                revenue_recommended, profit_recommended = revenue_current, profit_current
+                recommended_objective = current_objective
+                refined[i] = False
+
             binding: list[str] = []
             if feas:
                 if price[i] <= b["lo"][i] + c.price_increment / 2:
@@ -127,12 +158,42 @@ class PriceOptimizer:
                 binding.append("inventory_limit")
             if not feas:
                 status = "infeasible_hold"
-            elif abs(price[i] - cur[i]) < c.price_increment / 2:
-                status = "no_change"
-            else:
+            elif current_violations:
+                status = "constraint_driven"
+            elif recommended_objective > current_objective + improvement_tolerance:
                 status = "optimized"
-            rev_c, rev_r = cur[i] * u_cur[i], price[i] * u_rec[i]
-            pro_c, pro_r = (cur[i] - cost[i]) * u_cur[i], (price[i] - cost[i]) * u_rec[i]
+            else:
+                other_candidates = np.abs(res["cands"][i] - cur[i]) >= 1e-9
+                tied_alternative = bool(np.any(
+                    other_candidates
+                    & (np.abs(res["obj"][i] - current_objective) <= improvement_tolerance)
+                ))
+                status = "no_change" if tied_alternative else "no_improvement"
+
+            objective_change = _pct(recommended_objective, current_objective)
+            if status == "infeasible_hold":
+                reason = "No feasible price satisfies all active constraints; the current price is held."
+            elif status == "constraint_driven":
+                reason = (
+                    "Constraint-driven recommendation: current price violates "
+                    f"{', '.join(current_violations)}. The selected feasible price maximizes expected "
+                    f"{c.objective} among feasible candidates."
+                )
+                reason += " " + _impact(c.objective, current_objective, recommended_objective)
+                if c.objective != "profit" and profit_recommended < profit_current - improvement_tolerance:
+                    reason += " " + _impact("profit", profit_current, profit_recommended)
+            elif status == "optimized":
+                reason = f"Current price is feasible; {_impact(c.objective, current_objective, recommended_objective)}"
+            elif status == "no_change":
+                reason = (
+                    f"Current price is retained because it ties the best feasible expected {c.objective}; "
+                    "ties favor avoiding an unnecessary price change."
+                )
+            else:
+                reason = (
+                    f"Current price is retained because no feasible alternative improves expected {c.objective}."
+                )
+
             out.append({
                 "product_id": str(frame["product_id"].iloc[i]),
                 "objective": c.objective, "status": status,
@@ -141,16 +202,23 @@ class PriceOptimizer:
                 "lower_bound": float(b["lo"][i]) if feas else None,
                 "upper_bound": float(b["hi"][i]) if feas else None,
                 "binding_constraints": sorted(set(binding)),
-                "current_price_violations": [k for k, m in viol_cur.items() if bool(m[i])],
+                "current_price_violations": current_violations,
                 "constraint_violations": [k for k, m in viol_rec.items() if bool(m[i])],
                 "unit_cost": float(cost[i]),
                 "inventory": None if np.isnan(inv[i]) else float(inv[i]),
                 "competitor_price": None if np.isnan(comp[i]) else float(comp[i]),
                 "expected_demand_current": float(d_cur[i]), "expected_demand_recommended": float(d_rec[i]),
                 "expected_units_current": float(u_cur[i]), "expected_units_recommended": float(u_rec[i]),
-                "expected_revenue_current": float(rev_c), "expected_revenue_recommended": float(rev_r),
-                "expected_profit_current": float(pro_c), "expected_profit_recommended": float(pro_r),
-                "revenue_change_pct": _pct(rev_r, rev_c), "profit_change_pct": _pct(pro_r, pro_c),
+                "expected_revenue_current": float(revenue_current),
+                "expected_revenue_recommended": float(revenue_recommended),
+                "expected_profit_current": float(profit_current),
+                "expected_profit_recommended": float(profit_recommended),
+                "revenue_change_pct": _pct(revenue_recommended, revenue_current),
+                "profit_change_pct": _pct(profit_recommended, profit_current),
+                "current_objective_value": float(current_objective),
+                "recommended_objective_value": float(recommended_objective),
+                "objective_change_pct": objective_change,
+                "recommendation_reason": reason,
                 "margin_current": float((cur[i] - cost[i]) / cur[i]) if cur[i] > 0 else None,
                 "margin_recommended": float((price[i] - cost[i]) / price[i]) if price[i] > 0 else None,
                 "refined_with_scipy": bool(refined[i]),
