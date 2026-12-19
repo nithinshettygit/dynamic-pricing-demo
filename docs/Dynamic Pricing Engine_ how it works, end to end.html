@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dynamic Pricing Engine: how it works, end to end</title>
+<meta name="claude:search" content="Interactive walkthrough of an M5 Walmart dynamic pricing proof of concept. Covers datasets, leakage-safe features, LightGBM demand model, elasticity, constrained price optimiser, backtest results, API and Streamlit dashboard. Includes a live optimiser calculator and an interview Q&A sheet.">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f5;--panel:#fff;--ink:#14213d;--mute:#5a6578;--line:#d3dae4;--teal:#0f766e;--amber:#b45309;--red:#b42318;--soft:#e2e8f0;--code:#f3f5f8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1420;--panel:#151f30;--ink:#e6ebf3;--mute:#9aa7bb;--line:#28364d;--teal:#2dd4bf;--amber:#fbbf24;--red:#f87171;--soft:#1f2d44;--code:#101a29}}
+:root[data-theme="dark"]{--bg:#0d1420;--panel:#151f30;--ink:#e6ebf3;--mute:#9aa7bb;--line:#28364d;--teal:#2dd4bf;--amber:#fbbf24;--red:#f87171;--soft:#1f2d44;--code:#101a29}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Public Sans",system-ui,sans-serif}
+header{padding:34px 20px 8px;max-width:1080px;margin:0 auto}
+h1{font:700 clamp(28px,4.6vw,46px)/1.1 Newsreader,Georgia,serif;margin:0 0 10px;letter-spacing:-.01em}
+h2{font:700 26px/1.2 Newsreader,Georgia,serif;margin:0 0 6px}
+h3{font-size:16px;margin:22px 0 6px}
+p{margin:6px 0;max-width:74ch}
+.lede{color:var(--mute);max-width:70ch}
+nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav div{max-width:1080px;margin:0 auto;display:flex;gap:2px;overflow-x:auto;padding:0 12px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--mute);font:500 14px "Public Sans",sans-serif;padding:12px 12px;cursor:pointer;white-space:nowrap}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--teal);font-weight:600}
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+main{max-width:1080px;margin:0 auto;padding:18px 20px 60px}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px 18px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.stat b{display:block;font:700 28px/1.1 Newsreader,serif}.stat span{color:var(--mute);font-size:13px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);background:var(--code)}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--code);border-radius:4px}
+code{padding:1px 5px}pre{padding:12px;overflow-x:auto;margin:8px 0}
+.tag{display:inline-block;font-size:12px;border-radius:3px;padding:1px 7px;border:1px solid var(--line);margin-right:4px}
+.real{color:var(--teal);border-color:var(--teal)}.syn{color:var(--amber);border-color:var(--amber)}.warn{color:var(--red);border-color:var(--red)}
+.flow{display:flex;flex-wrap:wrap;gap:8px}
+.flow button,.chip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:5px;padding:9px 12px;font:500 14px "Public Sans";cursor:pointer;text-align:left}
+.flow button[aria-pressed=true],.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip{padding:5px 11px;margin:0 6px 6px 0;border-radius:20px}
+.bar{height:14px;background:var(--soft);border-radius:2px;position:relative;min-width:120px}.bar i{display:block;height:100%;background:var(--teal);border-radius:2px}
+.two{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:18px}
+@media(max-width:760px){.two{grid-template-columns:1fr}}
+label{display:block;font-size:13px;color:var(--mute);margin-top:9px}
+label b{color:var(--ink);float:right;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--teal)}
+select{width:100%;padding:6px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+details{border-bottom:1px solid var(--line);padding:10px 0}summary{cursor:pointer;font-weight:600}
+.note{border-left:3px solid var(--amber);padding:6px 12px;background:var(--code);margin:12px 0;font-size:14px}
+.out{font-size:14px}.out p{margin:3px 0}
+svg text{fill:var(--mute);font:11px "Public Sans"}
+footer{max-width:1080px;margin:0 auto;padding:0 20px 40px;color:var(--mute);font-size:13px}
+@media(prefers-reduced-motion:no-preference){section.on{animation:f .2s}@keyframes f{from{opacity:.4}to{opacity:1}}}
+</style>
+</head>
+<body>
+<header>
+<h1>Dynamic Pricing Engine, end to end</h1>
+<p class="lede">A proof of concept that forecasts weekly demand for Walmart M5 products, estimates how price changes move that demand, picks the best price inside business limits, and shows the result for a human to approve. Everything below is taken from the code, config and executed notebook outputs in your repository.</p>
+<p><span class="tag real">real M5 data</span><span class="tag syn">synthetic business inputs</span><span class="tag warn">counterfactual, not observed gains</span></p>
+</header>
+<nav><div id="tabs" role="tablist"></div></nav>
+<main id="main"></main>
+<footer>Numbers come from notebook outputs 01 to 07 and docs/model-conclusions.md. The notebooks and the exported bundle differ slightly because notebook 05 uses train plus validation data, while the export re-fits on all data (shown where it matters).</footer>
+
+<script>
+const $=s=>document.querySelector(s);
+const TABS=[["overview","Big picture"],["data","Datasets"],["columns","Column lineage"],["features","Features"],["models","Models"],["elasticity","Elasticity"],["optimizer","Optimiser lab"],["backtest","Backtest"],["notebooks","Notebook results"],["serving","API and dashboard"],["qa","Q&A prep"]];
+const S={};
+const tbl=(h,r)=>`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${r.map(x=>`<tr>${x.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>`;
+const pct=(v,d=1)=>(v*100).toFixed(d)+"%";
+
+/* ---------- OVERVIEW ---------- */
+const STAGES=[
+["01 Acquire","notebook 01 · src/data/m5_ingestion.py","ingest_m5() → download_file() (MD5 check) → extract_m5() → read_m5_tables() → build_weekly_panel()","Zenodo M5 zip","m5_weekly_panel.parquet (8,476,220 rows), 01_m5_validation_report.json","Daily wide sales (30,490 series × ~1,941 days) are summed to weeks with numpy reduceat on the calendar’s wm_yr_wk boundaries, then joined to sell_price. Weeks with no price are flagged has_price=False, not dropped. Validation status: passed, 0 errors, 0 warnings."],
+["02 Clean","notebook 02 · src/data/m5_cleaning.py","clean_m5_panel() → assign_m5_category()","weekly panel","m5_clean.parquet: 677,923 rows, 2,967 products, 277 weeks","Keeps store CA_1 and FOODS/HOBBIES/HOUSEHOLD, drops pre-launch no-price weeks (not real zero demand), partial weeks, negative units, non-positive prices and products with fewer than 78 weeks. Every drop is counted in 02_cleaning_report.json."],
+["03 Features","notebook 03 · src/features/builder.py, price_features.py, schema.py · src/data/synthetic_context.py","weekly_calendar_features() → build_state_features() → compute_price_features() → compute_split_cutoffs() → generate_business_context()","clean panel + calendar","m5_features.parquet (654,187 rows), synthetic_business_context.parquet","Builds 23 leakage-safe features, splits chronologically 70/15/15 by week, and generates seeded synthetic cost, stock, competitor price, floor and ceiling per product."],
+["04 Train","notebook 04 · src/models/demand.py, metrics.py","train_all_models() → GBMDemandModel.fit() → evaluate_predictions()","feature matrix","three models, 04_demand_metrics.json, test predictions","Trains a moving-average baseline, XGBoost and LightGBM (Poisson loss, monotone price constraints, early stopping on validation). Winner = lowest validation WAPE: LightGBM."],
+["05 Elasticity","notebook 05 · src/models/elasticity.py","price_variation_diagnostics() → _product_slope() / _category_fe() → shrinkage → fallback chain","features (train+val)","elasticity table: value, source, confidence per product","Log-log regression with controls, pooled by category with product fixed effects, product estimates shrunk toward category, weak products flagged and given a labelled fallback."],
+["06 Optimise + backtest","notebook 06 · src/optimization/*, src/evaluation/*","compute_bounds() → DemandCurveBuilder → optimize_grid() → run_backtest() → run_sensitivity()","test weeks, context, elasticity","06_backtest_summary.json, weekly results, sensitivity grid","Week by week simulation of three policies (static, rule-based, ML) on the 124,614 test rows, with bootstrap intervals and a 27-cell sensitivity grid."],
+["07 Export","notebook 07 · src/models/artifacts.py, src/pipeline.py","stage_export() → build_inference_state() → save_bundle()","everything above","artifacts/models/&lt;version&gt;/ + latest.txt","Re-fits elasticity on all data, builds the forecast-week state (2016-05-21), writes native-format model, parquet tables, metadata and config snapshot. Local app loads this and never retrains."]];
+function overview(){return `
+<div class="grid">
+<div class="card stat"><b>2,967</b><span>products (CA_1 store, 3 M5 categories)</span></div>
+<div class="card stat"><b>277</b><span>weekly periods, 2011-01-29 to 2016-05-14</span></div>
+<div class="card stat"><b>33.61%</b><span>LightGBM test WAPE</span></div>
+<div class="card stat"><b>+32.7%</b><span>profit vs static in the backtest (a model estimate)</span></div></div>
+<div class="card"><h2>The pipeline, click a stage</h2>
+<p>Training runs in Colab; serving runs locally from a versioned bundle. Notebooks are thin wrappers around functions in <code>src/</code>, and <code>python -m src.pipeline --stage all</code> runs the same code.</p>
+<div class="flow" id="flow">${STAGES.map((s,i)=>`<button data-i="${i}" aria-pressed="${i==S.stage}">${s[0]}</button>`).join("")}</div>
+<div class="out" id="stage"></div></div>
+<div class="card"><h2>What is real and what is not</h2>${tbl(["Item","Status","Why it matters"],[
+["Sales, sell price, calendar, events, SNAP","<span class='tag real'>real</span>","Public Walmart M5 data in USD"],
+["Item, department, category ids","<span class='tag real'>real</span>","Used to filter scope and build dept_code"],
+["Category labels (cat_code, SIM- skus)","<span class='tag syn'>simulated</span>","MD5 hash of seed:item_id modulo 3, so cat_code is NOT the real category"],
+["Unit cost, inventory, competitor price, floor, ceiling","<span class='tag syn'>synthetic</span>","Seeded random, columns prefixed synthetic_; profit numbers depend on them"],
+["Elasticity","<span class='tag warn'>association</span>","Price moves in M5 are mostly promotions, so this is not causal"],
+["Backtest uplift","<span class='tag warn'>counterfactual</span>","Optimiser and judge use the same demand model"]])}
+<p>Design rule: the system only recommends. Every recommendation is saved as <code>pending</code> and needs a human to approve or reject; nothing ever pushes a price.</p></div>
+<div class="card"><h2>Why this architecture</h2><p>Two planes keep heavy work away from the demo. The <b>training plane</b> (Colab, Drive) is slow and memory hungry. The <b>serving plane</b> (FastAPI + Streamlit + SQLite) only loads a bundle, so it starts fast and is reproducible: the bundle stores version, git sha, data hash, seed, split dates, library versions and metrics. Models are saved in native XGBoost JSON or LightGBM text rather than pickles, so they survive library upgrades better. A missing or invalid bundle gives a structured 503 <code>MODEL_ARTIFACT_UNAVAILABLE</code> and <code>/health</code> reports <i>degraded</i> instead of crashing.</p></div>`}
+function stageView(){const s=STAGES[S.stage];$("#stage").innerHTML=`<h3>${s[0]}</h3>
+<p><b>Where:</b> ${s[1]}</p><p><b>Call chain:</b> <code>${s[2]}</code></p><p><b>Input:</b> ${s[3]}<br><b>Output:</b> ${s[4]}</p><p>${s[5]}</p>`}
+
+/* ---------- DATA ---------- */
+function data(){const f=[["Raw weekly panel","8,476,220"],["After scope (CA_1, 3 categories)","847,622"],["After dropping pre-launch (no price)","686,216"],["After dropping partial weeks","683,167"],["After value checks","683,167"],["After min 78 weeks (final clean)","677,923"],["Feature rows (need ref/max/prev price)","654,187"]];
+return `<div class="card"><h2>M5 source tables</h2>${tbl(["File","Grain","Fields used"],[
+["sales_train_validation.csv","one row per store-item, one column per day (d_1 …)","id, item_id, dept_id, cat_id, store_id, state_id, daily units"],
+["calendar.csv","one row per day","date, wm_yr_wk, month, event_name_1/2, snap_CA/TX/WI"],
+["sell_prices.csv","store, item, week","sell_price (USD); missing means item not yet on sale"]])}
+<p>Full dataset: 30,490 series, 3,049 items, 10 stores, 278 weeks including one partial week. The project narrows to one store (<code>CA_1</code>) to act as a single “online channel”. Source: Zenodo record 12636070, CC BY 4.0, MD5 verified.</p></div>
+<div class="card"><h2>Validation findings that shaped the design</h2>
+<p>Only 34.5% of all series have 3 or more weekly price changes (FOODS 47.0%, HOBBIES 25.1%, HOUSEHOLD 22.4%; median changes 2, 1, 1). That is why elasticity is weak for most products and why the design shrinks and falls back instead of trusting per-product fits. In the cleaned scope, 31.1% of products have at least 3 price changes and 20.8% of product-weeks are zero sales (intermittent demand), which is why the model uses a Poisson loss.</p></div>
+<div class="card"><h2>Cleaning funnel</h2><div class="scroll"><table>${f.map((r,i)=>`<tr><td>${r[0]}</td><td style="width:45%"><div class="bar"><i style="width:${parseInt(r[1].replace(/,/g,""))/84762.2}%"></i></div></td><td>${r[1]}</td></tr>`).join("")}</table></div>
+<p>Key judgement: a week with no price means the product was not yet sold, so it is removed rather than treated as zero demand. Leaving it in would teach the model false “zero sales” and bias elasticity.</p></div>
+<div class="card"><h2>Synthetic business context</h2><p>Generated by <code>generate_business_context()</code> per product from a seeded RNG (seed 42 + 1000, mixed with an md5 of product_id), using only training-period data (<code>reference_price</code> = median price up to 2014-10-04).</p>
+${tbl(["Column","Formula","Config"],[
+["synthetic_unit_cost","round(ref × U(lo, hi), 2)","ratio FOODS 0.50–0.75, HOBBIES 0.50–0.70, HOUSEHOLD 0.55–0.75"],
+["synthetic_inventory_on_hand","max(5, ceil(train mean weekly units × U(4,16)))","cover 4–16 weeks"],
+["synthetic_competitor_price","round(ref × exp(N(0, 0.06)), 2)","sigma 0.06"],
+["synthetic_price_floor","cost × 1.0","price_floor_cost_mult"],
+["synthetic_price_ceiling","ref × 1.5","price_ceiling_mult"]])}
+<p>Example from notebook 03: FOODS_1_001 has reference price 2.24, cost 1.37, inventory 80, competitor 2.41, floor 1.37, ceiling 3.36.</p></div>`}
+
+/* ---------- FEATURES ---------- */
+const FEATS=[
+["Recent demand","lag_1, lag_2, lag_3, lag_4, lag_8, lag_13, lag_52","units.shift(k) per product","Last weeks’ sales and the same week last year. lag_52 is 19.96% missing and lag_13 2.27%; trees handle NaN natively."],
+["Demand pattern","roll_mean_4, roll_mean_8, roll_mean_26","mean of units.shift(1) over 4/8/26 weeks (min periods 2/3/4)","Level and trend smoothing."],
+["Demand pattern","roll_std_8","std of shift(1) over 8 weeks (min 3)","Volatility of demand."],
+["Demand pattern","zero_share_13","share of zero-sales weeks in the last 13 (shifted, min 4)","Captures intermittent products."],
+["Calendar","wk_sin, wk_cos","sin/cos(2π · ISO week / 52.18)","Smooth yearly cycle, so week 52 sits next to week 1."],
+["Calendar","month, n_event_days, n_snap_days","month number; days with an event; SNAP days for the product’s state (CA)","Holidays and food-stamp payout days lift demand."],
+["Product","cat_code, dept_code","simulated category 0–2; dept map HOBBIES_1:0 … FOODS_3:6","dept_code is real, cat_code comes from the simulated hash."],
+["Price (candidate)","log_price_ratio","ln(price) − ln(ref_price)","How far this price is from the 26-week median. Monotone decreasing."],
+["Price (candidate)","log_price_vs_max","ln(price) − ln(max_price_52)","Discount depth vs the 52-week high. Monotone decreasing."],
+["Price (candidate)","log_price_change","ln(price) − ln(prev_price)","Week-over-week move. Monotone decreasing."],
+["Price (candidate)","log_ref_price","ln(ref_price)","Price level of the product; unconstrained."]];
+function features(){const gs=["All",...new Set(FEATS.map(f=>f[0]))];S.fg=S.fg||"All";
+const rows=FEATS.filter(f=>S.fg=="All"||f[0]==S.fg).map(f=>[f[0],`<code>${f[1]}</code>`,f[2],f[3]]);
+return `<div class="card"><h2>23 model inputs, 1 target</h2><p>Target is <code>units</code>, weekly units sold per product. Feature order is fixed in <code>src/features/schema.py</code>, the single source of truth used by training and serving.</p>
+<div id="fchips">${gs.map(g=>`<button class="chip" data-g="${g}" aria-pressed="${S.fg==g}">${g}</button>`).join("")}</div>${tbl(["Group","Features","How it is built","Why"],rows)}</div>
+<div class="card"><h2>Leakage control, the part to stress</h2>
+<p>For week <i>t</i> every demand and price-history feature uses weeks before <i>t</i> only: a <code>shift(1)</code> is applied before any rolling window. The only same-week inputs are the calendar and the <b>candidate price</b>, which is the decision variable. Price state (<code>prev_price</code>, <code>ref_price</code> = 26-week median, <code>max_price_52</code>) is also shifted, so it never depends on the price being tested.</p>
+<p>Check it live: pick a target week and see which weeks feed each feature.</p>
+<label>Target week t <b id="tv"></b><input type="range" id="tw" min="0" max="29" value="20"></label><div id="tl"></div>
+<p>Notebook 03 proves it: “No leakage detected: past features unchanged when future sales are altered”. The test suite does the same by mutating future data.</p></div>
+<div class="card"><h2>One function for training and serving</h2><p><code>compute_price_features()</code> is shared, so the optimiser can build the exact same price features for any candidate price at inference. Inference state (<code>build_inference_state</code>) appends a blank future week per active product (units and price NaN) and computes features from history only; price features are filled later per candidate.</p>
+<h3>Chronological split (70/15/15 of 277 weeks)</h3>${tbl(["Split","Dates","Rows"],[["Train","2011-03-26 → 2014-10-04","405,267"],["Validation","2014-10-11 → 2015-07-25","124,306"],["Test","2015-08-01 → 2016-05-14","124,614"]])}</div>`}
+function leak(){const t=+$("#tw").value;$("#tv").textContent=t;const L=[1,2,3,4,8,13];let h='<svg viewBox="0 0 640 70" width="100%">';
+for(let i=0;i<40;i++){const age=t-i;let c="var(--line)";if(age==0)c="var(--red)";else if(age>0&&L.includes(age))c="var(--teal)";else if(age>0&&age<=8)c="var(--soft)";else if(age<0)c="none";
+h+=`<rect x="${i*16}" y="10" width="14" height="30" fill="${c}" stroke="var(--line)"/>`}
+h+=`<text x="${t*16}" y="55">t</text></svg><p class="out">Red = week being predicted. Teal = lag weeks (1,2,3,4,8,13 here; lag_52 reaches a year back). Grey = inside rolling windows (shifted). Empty = future, never used.</p>`;$("#tl").innerHTML=h}
+
+/* ---------- MODELS ---------- */
+function models(){const M=[["Moving average (4 wk)",.3677,.3905,.3642,3.7254,8.6792,.4968],["XGBoost",.3166,.3528,.3381,3.4583,7.4949,.4614],["LightGBM (selected)",.3115,.3508,.3361,3.4380,7.4160,.4614]];
+return `<div class="card"><h2>Three models, one selection rule</h2>${tbl(["Model","Train WAPE","Val WAPE","Test WAPE","Test MAE","Test RMSE","Median product WAPE (test)"],M.map(m=>[m[0],pct(m[1],2),pct(m[2],2),pct(m[3],2),m[4],m[5],pct(m[6],2)]))}
+<p>Selection: lowest <b>validation</b> WAPE among the GBMs (the baseline is only a benchmark). Test is never used to choose. LightGBM best iteration was 612 out of 1,500 allowed.</p>
+<div class="note">Honest framing: LightGBM beats XGBoost by only 0.20 points on validation and 0.20 on test. Both beat the price-blind moving average by about 3 points of WAPE. The bigger point is that the GBMs are <i>price-aware</i>, which the baseline cannot be.</div></div>
+<div class="card"><h2>Why these choices</h2>${tbl(["Choice","Reason"],[
+["Moving average baseline","Free benchmark. If a GBM cannot beat it, the features add nothing."],
+["Gradient boosted trees","Tabular data with lags, interactions and missing values; no scaling needed; fast on 405k rows."],
+["Poisson objective (count:poisson / poisson)","Units are non-negative counts with many zeros; predictions can never go negative; error scales with level."],
+["Monotone constraints −1 on 3 price features","Forces predicted demand to never rise when price rises through those features. Without it, the optimiser could exploit noise and recommend absurd price hikes."],
+["Early stopping 50 rounds on validation","Stops overfitting; validation is also used for selection, test stays untouched."],
+["LightGBM over XGBoost","Slightly lower validation WAPE (35.08 vs 35.28), faster training with leaf-wise growth."],
+["Native model files","No pickle; loads across versions; saved truncated at best iteration."]])}
+<h3>Hyperparameters (settings.yml)</h3><pre>LightGBM: n_estimators 1500, lr 0.05, num_leaves 63, min_child_samples 40,
+          subsample 0.8 (freq 1), colsample 0.8, reg_lambda 1.0
+XGBoost : n_estimators 1500, lr 0.05, max_depth 6, min_child_weight 5,
+          subsample 0.8, colsample 0.8, reg_lambda 1.0, tree_method hist
+both    : seed 42, early_stopping_rounds 50, monotone_price_constraints true</pre></div>
+<div class="card"><h2>Error metrics, how to explain them</h2><pre>MAE  = mean(|actual − pred|)
+RMSE = sqrt(mean((actual − pred)²))      penalises big misses
+WAPE = Σ|actual − pred| / Σ|actual|      volume-weighted; NaN if Σ actual = 0</pre>
+<p>Test WAPE 33.61% means total absolute error is 33.61% of total units, not “66% accurate” and not “33% of products wrong”. Product-level median WAPE is 46.14% and the 90th percentile 92.55%, because many products are low-volume or intermittent while a few high-volume ones dominate the aggregate. Category test WAPE: FOODS 33.10%, HOBBIES 34.10%, HOUSEHOLD 33.64%. Bundle scores: train 31.15%, validation 35.08%, test 33.61%.</p>
+<p>These scores measure forecasts at <i>observed</i> prices. They say nothing about whether a recommended price is profitable.</p></div>`}
+
+/* ---------- ELASTICITY ---------- */
+function elasticity(){return `<div class="card"><h2>Why a separate elasticity model</h2><p>The GBM predicts demand but its price response can be flat or noisy for many products. Elasticity gives a simple, explainable price response, <code>q(p) = q(current) × (p / current)^ε</code>, used as a fallback inside the hybrid demand curve and shown in explanations.</p>
+<h3>Method (src/models/elasticity.py)</h3><ol>
+<li><b>Diagnostics per product:</b> sufficient variation needs ≥30 positive-sales weeks, ≥3 price changes (|Δ| &gt; $0.005) and log-price std ≥ 0.03.</li>
+<li><b>Product slope:</b> OLS of <code>ln(units)</code> on <code>ln(price)</code>, a constant and controls (n_event_days, n_snap_days, wk_sin, wk_cos), HC1 robust SE. Only positive-sales weeks.</li>
+<li><b>Category pooled slope:</b> within-product demeaned regression (product fixed effects) plus a time trend, with cluster-robust SE by product.</li>
+<li><b>Empirical-Bayes shrinkage</b> of each product slope toward its category slope.</li>
+<li><b>Clip</b> to [−6, −0.1], then fallback chain below.</li></ol>
+<pre>τ² = max( var(β_raw) − mean(se²), 0 )
+w  = τ² / (τ² + se²)
+β_shrunk = w · β_raw + (1 − w) · β_category</pre>
+<p>Try it: noisy products (big se) get pulled hard toward the category.</p>
+<div class="two"><div>
+<label>Raw product β <b id="e1v"></b><input type="range" id="e1" min="-4" max="1" step="0.05" value="-2.2"></label>
+<label>Standard error <b id="e2v"></b><input type="range" id="e2" min="0.05" max="2" step="0.05" value="0.8"></label>
+<label>Category β <b id="e3v"></b><input type="range" id="e3" min="-2" max="-0.3" step="0.01" value="-0.92"></label>
+<label>τ² (spread between products) <b id="e4v"></b><input type="range" id="e4" min="0" max="2" step="0.05" value="0.4"></label></div>
+<div class="out" id="eo"></div></div></div>
+<div class="card"><h2>Fallback chain, how each product gets its final number</h2>${tbl(["Order","Condition","Source label","Confidence"],[
+["1","shrunk β ≤ −0.1","product_shrunk","medium if se_raw ≤ 0.75, else low"],["2","else category β ≤ −0.1","category_pooled","low"],["3","else global β ≤ −0.1","global_pooled","low"],["4","else","default_assumption (−1.2)","very_low"]])}
+<p>Economically wrong (positive) slopes are never used: in notebook 05, 162 of 576 well-identified products had positive raw estimates (implausible, promotions confound price).</p></div>
+<div class="card"><h2>Results</h2>${tbl(["","Notebook 05 (train+val)","Active bundle (all data)"],[
+["Products with sufficient variation","576 of 2,967","649 of 2,967"],["product_shrunk / category_pooled","418 / 2,549","464 / 2,503"],
+["Median elasticity overall","−0.874","−0.916"],["FOODS / HOBBIES / HOUSEHOLD median","−0.874 / −1.086 / −0.753","−0.916 / −1.162 / −0.775"],
+["Confidence","181 medium, 2,786 low","234 medium, 2,733 low"]])}
+<p>Notebook 05 deliberately uses only train plus validation so the backtest cannot see test weeks; the export re-fits on all data. Most blockers were <code>few_price_changes</code> and <code>low_price_dispersion</code> (1,648 products had both).</p>
+<div class="note">Say it plainly: with median elasticity near −0.9 (inelastic), raising price tends to raise both revenue and profit in the model, so many recommendations sit at the maximum allowed increase. That is a property of the data and constraints, not proof customers would accept it.</div></div>`}
+function elasticityCalc(){const g=i=>+$("#e"+i).value;const b=g(1),se=g(2),bc=g(3),t2=g(4);["1","2","3","4"].forEach(i=>$("#e"+i+"v").textContent=g(+i).toFixed(2));
+const w=t2>0?t2/(t2+se*se):0,bs=w*b+(1-w)*bc;let src,conf;const fin=bs<=-0.1?(src="product_shrunk",conf=se<=.75?"medium":"low",Math.max(-6,bs)):(src="category_pooled",conf="low",bc);
+$("#eo").innerHTML=`<p>Weight on product data w = <b>${w.toFixed(2)}</b></p><p>β_shrunk = <b>${bs.toFixed(3)}</b></p><p>Final elasticity: <b>${fin.toFixed(3)}</b> (${src}, ${conf} confidence)</p><p>${w<.3?"The product estimate is too noisy, so the category value dominates.":"The product has enough signal to keep much of its own estimate."}</p>`}
+
+/* ---------- OPTIMISER ---------- */
+const P0={cur:2.24,cost:1.37,comp:2.41,floor:1.37,ceil:3.36,inv:80,q0:12,eps:-.77,mm:.15,mc:.10,band:.15,obj:"profit"};
+function optimizer(){const sl=(k,l,mn,mx,st)=>`<label>${l} <b id="v_${k}"></b><input type="range" id="o_${k}" min="${mn}" max="${mx}" step="${st}" value="${P0[k]}"></label>`;
+return `<div class="card"><h2>Live optimiser</h2><p>This re-implements <code>compute_bounds</code> and <code>optimize_grid</code> with an elasticity demand curve, so you can show how each constraint moves the answer. Defaults reproduce the notebook 07 example (product FOODS_1_001: 2.24 → 2.46, feasible range 2.05–2.46).</p>
+<div class="two"><div>${sl("cur","Current price",1,10,.01)}${sl("cost","Unit cost (synthetic)",.3,8,.01)}${sl("comp","Competitor price",1,10,.01)}${sl("inv","Inventory",2,300,1)}${sl("q0","Forecast demand at current price",1,150,1)}${sl("eps","Elasticity ε",-3,-.1,.01)}${sl("mm","Min margin",0,.6,.01)}${sl("mc","Max price change",.01,.5,.01)}${sl("band","Competitor band",0,.4,.01)}
+<label>Objective<select id="o_obj"><option>profit</option><option>revenue</option></select></label></div>
+<div><div id="ochart"></div><div class="out" id="oout"></div></div></div></div>
+<div class="card"><h2>The logic in code order</h2><ol>
+<li><b>Bounds</b> (constraints.py): <pre>lo = max( cost/(1−min_margin), cur·(1−max_change), floor, comp·(1−band) )
+hi = min( cur·(1+max_change), ceiling, comp·(1+band) )
+lo rounded UP, hi rounded DOWN to the $0.01 grid; feasible = lo ≤ hi</pre></li>
+<li><b>Demand curve</b> (demand_curve.py), mode <code>hybrid</code>: probe the GBM at 0.90, 0.95, 1.00, 1.05, 1.10 × current price. <pre>ml_slope = ( ln(q(1.10p)+1e-6) − ln(q(0.90p)+1e-6) ) / ln(1.10/0.90)
+use elasticity curve if slope is NaN or &gt; −0.05, else use the GBM curve
+elasticity curve: q(p) = q0 · (p/current)^ε     with q0 = GBM forecast at current price</pre></li>
+<li><b>Objective:</b> units sold = min(demand, inventory); profit = (p − cost)·sold; revenue = p·sold.</li>
+<li><b>Grid search:</b> 41 evenly spaced prices in [lo, hi], snapped to the increment, plus the current price. Ties go to the price closest to current, so it never changes price for nothing.</li>
+<li><b>SciPy refinement:</b> for batches of ≤25 products, <code>minimize_scalar(bounded)</code> around the grid winner (±one grid step); kept only if strictly better.</li>
+<li><b>Status:</b> <code>optimized</code>, <code>constraint_driven</code> (current price itself breaks a rule), <code>no_change</code> / <code>no_improvement</code>, or <code>infeasible_hold</code> (no price satisfies all rules, current price is held and reported).</li></ol>
+<p>Closed-form check used in tests: for isoelastic demand with ε &lt; −1, profit-optimal price is <code>p* = c·ε/(1+ε)</code>; when |ε| ≤ 1, profit keeps rising with price, so the optimiser runs to the upper bound.</p></div>`}
+function optCalc(){const g=k=>k=="obj"?$("#o_obj").value:+$("#o_"+k).value;const o={};Object.keys(P0).forEach(k=>{o[k]=g(k);if(k!="obj")$("#v_"+k).textContent=o[k].toFixed(k=="inv"||k=="q0"?0:2)});
+const lows=[["min_margin",o.cost/(1-o.mm)],["max_decrease",o.cur*(1-o.mc)],["price_floor",o.floor],["competitor_band",o.comp*(1-o.band)]];
+const highs=[["max_increase",o.cur*(1+o.mc)],["price_ceiling",o.ceil],["competitor_band",o.comp*(1+o.band)]];
+const lb=lows.reduce((a,b)=>b[1]>a[1]?b:a),hb=highs.reduce((a,b)=>b[1]<a[1]?b:a);
+const lo=Math.round(Math.ceil(lb[1]/.01-1e-9)*100)/100,hi=Math.round(Math.floor(hb[1]/.01+1e-9)*100)/100,feas=lo<=hi;
+const dem=p=>Math.max(o.q0*Math.pow(p/o.cur,o.eps),0),val=p=>{const s=Math.min(dem(p),o.inv);return o.obj=="profit"?(p-o.cost)*s:p*s};
+let best=o.cur,status="infeasible_hold",cands=[];
+if(feas){const n=41;for(let i=0;i<n;i++)cands.push(Math.round((lo+(hi-lo)*i/(n-1))/.01)*.01);
+const curOk=o.cur>=lo-1e-6&&o.cur<=hi+1e-6;if(curOk)cands.push(o.cur);else cands.push(lo);
+const bv=Math.max(...cands.map(val));const near=cands.filter(p=>val(p)>=bv-1e-9*Math.max(1,Math.abs(bv)));best=near.reduce((a,b)=>Math.abs(b-o.cur)<Math.abs(a-o.cur)?b:a);
+status=!curOk?"constraint_driven":val(best)>val(o.cur)+1e-9?"optimized":"no_improvement"}
+const f2=x=>x.toFixed(2),ch=(a,b)=>b?((a-b)/Math.abs(b)*100).toFixed(1)+"%":"n/a";
+const prof=p=>(p-o.cost)*Math.min(dem(p),o.inv),rev=p=>p*Math.min(dem(p),o.inv);
+const xs=[o.cur*.75,o.cur*1.25],ys=[];const N=60,pts=[];for(let i=0;i<=N;i++){const p=xs[0]+(xs[1]-xs[0])*i/N;pts.push([p,val(p)])}
+const ymax=Math.max(...pts.map(x=>x[1]),1e-6),ymin=Math.min(...pts.map(x=>x[1]),0),W=560,H=240,X=p=>30+(p-xs[0])/(xs[1]-xs[0])*(W-40),Y=v=>H-24-(v-ymin)/(ymax-ymin||1)*(H-44);
+let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Objective value versus price with feasible band">`;
+if(feas)s+=`<rect x="${X(Math.max(lo,xs[0]))}" y="10" width="${Math.max(X(Math.min(hi,xs[1]))-X(Math.max(lo,xs[0])),1)}" height="${H-34}" fill="var(--teal)" opacity=".15"/>`;
+s+=`<polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${pts.map(q=>X(q[0])+","+Y(q[1])).join(" ")}"/>
+<line x1="${X(o.cur)}" x2="${X(o.cur)}" y1="10" y2="${H-24}" stroke="var(--amber)" stroke-dasharray="4"/><line x1="${X(best)}" x2="${X(best)}" y1="10" y2="${H-24}" stroke="var(--red)"/>
+<text x="${X(o.cur)-4}" y="22" text-anchor="end">current ${f2(o.cur)}</text><text x="${X(best)+4}" y="22">pick ${f2(best)}</text><text x="30" y="${H-6}">price ${f2(xs[0])}</text><text x="${W-10}" y="${H-6}" text-anchor="end">${f2(xs[1])}</text></svg>`;
+$("#ochart").innerHTML=s+`<p class="out">Curve = expected ${o.obj}. Shaded = feasible interval. Amber = current, red = recommended.</p>`;
+const bind=feas?[best<=lo+.005?lb[0]:null,best>=hi-.005?hb[0]:null,dem(best)>o.inv?"inventory_limit":null].filter(Boolean):[];
+$("#oout").innerHTML=feas?`<p><b>Feasible range:</b> ${f2(lo)} to ${f2(hi)} (low set by <code>${lb[0]}</code>, high set by <code>${hb[0]}</code>)</p>
+<p><b>Recommended:</b> ${f2(best)} (${ch(best,o.cur)} vs current) · status <code>${status}</code></p><p><b>Profit:</b> ${f2(prof(o.cur))} → ${f2(prof(best))} (${ch(prof(best),prof(o.cur))}) · <b>Revenue:</b> ${f2(rev(o.cur))} → ${f2(rev(best))} (${ch(rev(best),rev(o.cur))})</p><p><b>Binding:</b> ${bind.join(", ")||"none (interior optimum)"} · margin at pick ${(100*(best-o.cost)/best).toFixed(1)}%</p>`
+:`<p><b>No feasible price.</b> lower bound ${f2(lb[1])} (${lb[0]}) exceeds upper bound ${f2(hb[1])} (${hb[0]}). Status <code>infeasible_hold</code>: the current price is held and the conflict is reported. Loosen a constraint.</p>`}
+
+/* ---------- BACKTEST ---------- */
+function backtest(){const R=[["Static","3,587,744","1,375,004","38.33%","5.85","15.54%","10,710",0],["Rule-based","3,760,551","1,374,477","36.55%","6.61","18.51%","1,722",.0482],["ML-optimised","4,070,515","1,824,025","44.81%","5.95","16.95%","1,722",.1346]];
+const cm=[.9,1,1.1],rm=[.5,1,1.5],G=[[.286,.333,.399],[.282,.327,.390],[.304,.347,.406]];
+return `<div class="card"><h2>Three policies, same test weeks</h2><p>Simulated week by week over the 124,614 test product-weeks (2015-08-01 to 2016-05-14).</p>${tbl(["Policy","Revenue","Profit","Avg margin","Inventory turns","Stockout share","Constraint violations"],R.map(r=>r.slice(0,7)))}
+<ul><li><b>Static:</b> last pre-test price held for the whole period.</li><li><b>Rule-based</b> (rules.py): cut 5% if cover &gt; 12 weeks, raise 5% if cover &lt; 3 weeks, move halfway to a competitor that is more than 5% cheaper; always clamped to the feasible interval.</li><li><b>ML:</b> the optimiser above, run each week using the previous week’s ML price as “current”.</li></ul>
+<p>Weekly restock: <code>restock = clip(6 × mean_demand − remaining, 0, 1.2 × mean_demand)</code>.</p></div>
+<div class="card"><h2>Headline estimates with 95% bootstrap intervals (resampling products, 200 draws)</h2>${tbl(["","Revenue vs static","Profit vs static"],[["ML","+13.46% (12.49 to 14.37)","+32.66% (31.19 to 33.99)"],["Rule-based","+4.82% (4.22 to 5.58)","−0.04% (−0.81 to +0.86)"]])}
+<p>The rule baseline raises revenue but not profit, so ML’s gain is not just “raise prices”. Static’s 10,710 violations come from past prices that break today’s margin and band rules; ML and rule both end at 1,722, which are products whose current price already violates constraints and no feasible price exists (<code>n_infeasible_conflicts</code>).</p></div>
+<div class="card"><h2>Sensitivity: does the conclusion survive wrong assumptions?</h2><p>27 runs on 300 sampled products: cost ×0.9/1.0/1.1, inventory ×0.5/1/2, price response ×0.5/1/1.5. Mean ML profit gain by cost and response (averaged over inventory):</p>
+<table style="max-width:460px"><tr><th>Response ↓ / Cost →</th>${cm.map(c=>`<th>×${c}</th>`).join("")}</tr>${G.map((r,i)=>`<tr><th>×${rm[i]}</th>${r.map(v=>`<td style="background:color-mix(in srgb,var(--teal) ${(v-.25)*300}%,transparent)">+${(v*100).toFixed(1)}%</td>`).join("")}</tr>`).join("")}</table>
+<p>Worst case in the whole grid is +27.9%. In this grid the relative gain rises as true cost rises (×1.1 gives +39% to +41%) and is slightly higher when the real price response is stronger (×1.5). The gain stays large in every cell, which is the point to make.</p></div>
+<div class="card"><h2>How to defend, and where to be careful</h2><p>Because the ML policy is scored with the same demand model that chose its prices, the uplift is self-consistent but optimistic; it does not test whether real customers respond as the model says. The sensitivity grid mitigates this for cost, stock and response strength, but not for wrong model structure. Always call it a <b>counterfactual estimate</b>, and propose an A/B price test as the next step.</p>
+<p>Assumptions printed in the output: demand history uses observed sales (no carry-over from simulated prices), synthetic cost/inventory/competitor, static competitor price, instant weekly restock policy.</p></div>`}
+
+/* ---------- SERVING ---------- */
+function serving(){return `<div class="card"><h2>Request flow, when you press “Recommend”</h2><pre>Streamlit page ─► PricingService.simulate()/recommend()
+   _constraints()   build PricingConstraints from settings + sliders (validates ranges)
+   _prepare()       pull product_state, context, elasticity; apply overrides; build DemandCurveBuilder
+   PriceOptimizer.recommend_many()   bounds → grid → SciPy → status → revenue/profit deltas
+   build_explanation()               plain-English lines + warnings + disclaimer
+   _curves()        41-point demand/revenue/profit curves, ±max(max_change, 20%)
+   RecommendationRepository.save()   status = pending (SQLite, or PostgreSQL if reachable)
+Human approves/rejects ─► decide() records who, when, note. No price is changed.</pre></div>
+<div class="card"><h2>Dashboard pages (dashboard/app.py)</h2>${tbl(["Page","What it shows","Source of numbers"],[
+["Overview","Evaluates N products (10–500) for a category: products, price changes proposed, constraint conflicts, table of current vs recommended price, profit change, status, binding constraints","PricingService.batch()"],
+["Pricing simulator","Edit price, unit cost, inventory, competitor price, margin/change/band sliders, objective, demand mode; see recommendation card, explanation, demand curve with feasible (green) and infeasible (red) zones; save as pending","simulate() + curve_fig()"],
+["Revenue / profit simulation","Recommendation at a glance with dollar deltas, revenue-vs-price and profit-vs-price curves, and an expander listing every lower/upper bound candidate and which one drives the interval","simulate() + pricing_bound_candidates()"],
+["Recommendation history","Table of saved recommendations; approve or reject a pending one with name and note","repository.list()/decide()"],
+["Model performance","Train/val/test MAE, RMSE, WAPE and the three-policy backtest table (revenue, profit, margin, turnover, violations)","bundle metadata"]])}
+<p>Product inspector and price-comparison pages are commented out in the code. Sidebar: category picker, “Reload model artifacts”, history database backend (SQLite or PostgreSQL), active model name and version.</p></div>
+<div class="card"><h2>How to read a recommendation card</h2><p>Example from notebook 07: “Raise price from 2.24 to 2.46 (+9.8%) to maximise expected profit. Model-estimated change vs current price: profit +21.4%, revenue +6.4%. Limited by the maximum price-increase limit. Feasible price range: 2.05–2.46. Elasticity used: −0.77 (category_pooled, low confidence).” Reading it: the model sees an inelastic product, pushes to the ceiling of what is allowed, and warns that the elasticity is a category average.</p></div>
+<div class="card"><h2>API (FastAPI) and services</h2>${tbl(["Endpoint","Purpose"],[["GET /health","status, model version, DB backend; degraded if bundle missing"],["GET /products, /products/{id}","catalog with synthetic context and elasticity"],["POST /pricing/recommend","constrained recommendation + explanation, saved as pending"],["POST /pricing/batch","many products; counts changed, infeasible, violating"],["POST /pricing/simulate","curves and optional evaluate_price"],["GET /pricing/history, POST …/decision","audit trail and approval"],["GET /model/metrics","demand metrics, elasticity summary, backtest, caveats"]])}
+<p>Layers: <code>model_service</code> loads and validates the bundle (required files, feature schema), <code>pricing_service</code> orchestrates, <code>repository</code> stores history, <code>factory</code> wires them, <code>errors</code> maps to the JSON error shape <code>{"error":{"code","message","details"}}</code>.</p></div>
+<div class="card"><h2>Tests (tests/test_optimizer.py and others)</h2><p>12 optimiser tests: current price kept when optimal, margin violation drives a feasible price, no feasible price holds and reports, inventory caps revenue and profit, SciPy never makes the grid result worse, revenue and profit objectives pick their own optima, ties keep the current price. README also lists leakage, monotonicity, round-trip, elasticity recovery on known data, end-to-end pipeline and degraded-mode API tests.</p></div>`}
+
+/* ---------- Q&A ---------- */
+const QA=[
+["Why weekly, not daily?","Daily sales are very sparse and noisy; prices change weekly in M5, so a week is the natural decision unit."],
+["Why one store and three categories?","Keeps training fast and treats the store as one channel. 78-week minimum ensures enough history for lag_52 and rolling windows. Config can widen scope."],
+["Why not use real cost and inventory?","M5 has none. Synthetic values are seeded, labelled synthetic_, and stress-tested in the sensitivity grid. Replace with real inputs before any business use."],
+["Is the elasticity causal?","No. M5 price changes are mostly promotions that coincide with events and marketing. We control for events, SNAP, seasonality and product fixed effects, shrink noisy estimates, and label results as associations."],
+["Why do most products use category elasticity?","Only about a fifth to a quarter have enough price changes. Pooling by category is more honest than a noisy per-product fit; confidence is shown as low."],
+["Why Poisson loss?","Counts with 20.8% zeros. It keeps predictions non-negative and handles intermittent demand."],
+["What does monotone constraint do?","Forces the model to never predict higher demand at a higher price through the three log price features, so the optimiser cannot exploit noise."],
+["How do you prevent leakage?","shift(1) before every rolling stat, history-only price state, chronological splits, selection on validation only, elasticity for the backtest fit on train+val, and a test that mutates future sales."],
+["Why is test WAPE lower than validation?","Different periods have different demand and error mix; it is not a sign of leakage because test was never used for tuning or selection."],
+["Why is LightGBM chosen when XGBoost is almost equal?","It had the lowest validation WAPE by the pre-set rule and trains faster. Say the gap is small."],
+["What if the ML curve is flat or upward?","Hybrid mode swaps to q0·(p/current)^ε for that product, labelled elasticity_anchored in the explanation."],
+["What happens when constraints conflict?","Status infeasible_hold: current price kept, violations listed, advice to relax a constraint. Never hidden."],
+["Why does the margin formula divide by (1−m)?","Margin on price: (p−c)/p ≥ m gives p ≥ c/(1−m)."],
+["Can it auto-update prices?","No. Everything is pending until a human decides; the approval only writes to history."],
+["Biggest limitations?","Synthetic cost/inventory/competitor, observational elasticity, self-consistent backtest, no cross-product effects (cannibalisation), single store, no real promotions calendar."],
+["Next steps?","Real cost and stock data, controlled price experiments to estimate causal elasticity, competitor feeds, cross-price effects, drift monitoring and scheduled retraining."]];
+function qa(){return `<div class="card"><h2>Questions you are likely to get</h2>${QA.map(q=>`<details><summary>${q[0]}</summary><p>${q[1]}</p></details>`).join("")}</div>
+<div class="card"><h2>Glossary</h2>${tbl(["Term","Meaning"],[["WAPE","Σ|error| / Σ actual, volume-weighted percentage error"],["Elasticity ε","% change in demand for a 1% price change; −0.9 means demand falls 0.9% per +1% price"],["Shrinkage","Blending a noisy product estimate with a stabler category estimate"],["Counterfactual","Estimate of what would have happened under another policy, using a model"],["SNAP","US food-assistance payout days, a known demand driver in food retail"],["Binding constraint","The limit that actually stops the price from moving further"],["Bundle","Versioned folder holding model, state, context, elasticity, metadata for serving"]])}</div>`}
+
+/* ---------- COLUMN LINEAGE ---------- */
+const COLS=[
+["sales_train_validation","id","original","Composite key like HOBBIES_1_001_CA_1_validation. Never used: the project rebuilds its own key product_id.","unused"],
+["sales_train_validation","item_id","original","Kept through every stage. Joined to sell_prices; combined into product_id.","support"],
+["sales_train_validation","dept_id","original","Kept; mapped to numeric dept_code (HOBBIES_1:0 … FOODS_3:6).","support"],
+["sales_train_validation","cat_id","original","Used to filter scope (FOODS, HOBBIES, HOUSEHOLD). NOT used as the model category: cat_code comes from a hash.","support"],
+["sales_train_validation","store_id","original","Filtered to CA_1; joined to prices; second half of product_id.","support"],
+["sales_train_validation","state_id","original","Used to pick which SNAP column counts for the product (CA).","support"],
+["sales_train_validation","d_1 … d_1913","original","1,913 daily unit columns (int32). Summed into 7-day weeks with numpy add.reduceat over week boundaries. Becomes units.","target"],
+["calendar","date","original","Earliest date in each wm_yr_wk becomes week_start.","support"],
+["calendar","wm_yr_wk","original","Week key. Groups days into weeks and joins sell_prices. Checked to be contiguous.","support"],
+["calendar","d","original","Aligns sales day columns to calendar rows; then dropped.","unused"],
+["calendar","weekday, wday, year","original","Not used.","unused"],
+["calendar","month","original","Not used directly; the model’s month is recomputed from week_start.","unused"],
+["calendar","event_name_1, event_name_2","original","A day counts as an event day if either is non-null; summed per week into n_event_days. The event names themselves are not used.","input (as count)"],
+["calendar","event_type_1, event_type_2","original","Not used.","unused"],
+["calendar","snap_CA, snap_TX, snap_WI","original","Summed per week; n_snap_days takes the column for the product’s state (CA only here, TX and WI columns are dropped).","input (as count)"],
+["sell_prices","store_id, item_id, wm_yr_wk","original","Left-join keys onto the weekly panel. No match means no price that week.","support"],
+["sell_prices","sell_price","original","Joined to the panel, renamed price in cleaning. Source of every price feature, the elasticity regressor and the optimiser’s current price.","support"],
+["weekly panel","week_start","derived","First date of the week; datetime64[ns]. Drives sorting, lags, splits, seasonality.","support"],
+["weekly panel","units","derived","Sum of 7 daily columns. Cast to int32 in cleaning. This is the training target.","target"],
+["weekly panel","days_in_week","derived","Days aggregated into the week. Rows with value ≠ 7 are dropped.","support"],
+["weekly panel","has_price","derived","True when a sell_price matched. False rows are pre-launch and dropped (not zero demand).","support"],
+["clean panel","product_id","derived","item_id + “__” + store_id, e.g. HOBBIES_1_001__CA_1. The series key for every groupby and shift.","support"],
+["clean panel","dept_code","derived","Dictionary map of dept_id to 0–6.","input"],
+["clean panel","cat_code","simulated","md5(“42:item_id”) mod 3 → 0,1,2. Unrelated to the real category: the notebook shows HOBBIES_1_001 with cat_code 1 and label HOUSEHOLD.","input"],
+["clean panel","m5_category_code, m5_category","simulated","Hash-assigned label (HOBBIES / HOUSEHOLD / FOODS). Used for cost ratios, elasticity pooling and category metrics.","support"],
+["clean panel","simulated_sku","simulated","SIM-<CAT>-<hash mod 100000>. Display only.","unused"],
+["features","lag_1,2,3,4,8,13,52","derived","units.shift(k) within each product. lag_13 2.28% and lag_52 20.04% missing; left as NaN.","input"],
+["features","roll_mean_4/8/26, roll_std_8","derived","Rolling mean or std on units shifted by 1; min periods 2/3/4/3.","input"],
+["features","zero_share_13","derived","Rolling mean of the (shifted units == 0) flag over 13 weeks, min 4.","input"],
+["features","n_event_days, n_snap_days","derived","From the weekly calendar aggregation above; missing weeks filled with 0.","input"],
+["features","wk_sin, wk_cos, month","derived","ISO week → sin/cos of 2π·week/52.18; month from week_start.","input"],
+["features","prev_price","derived","price.shift(1). Also the optimiser’s “current price” at inference.","support"],
+["features","ref_price","derived","26-week rolling median of prev_price, min 8 weeks. Rows lacking it are dropped (that is 8 rows per product, 23,736 in total).","support"],
+["features","max_price_52","derived","52-week rolling max of prev_price, min 8.","support"],
+["features","log_price_ratio, log_price_vs_max, log_price_change, log_ref_price","derived","ln(price) minus ln(ref / max / prev), and ln(ref). Computed by compute_price_features, shared with serving.","input"],
+["features","split","derived","train / val / test by week_start against cutoffs 2014-10-04 and 2015-07-25.","support"],
+["context","reference_price, train_mean_weekly_units","derived","Median price and mean units in the training period (first 26 weeks if fewer than 8 training rows).","support"],
+["context","synthetic_unit_cost, _inventory_on_hand, _competitor_price, _price_floor, _price_ceiling","synthetic","Seeded random formulas shown under Datasets. Feed the optimiser and backtest only, never the demand model.","support"],
+["context","context_basis, synthetic_seed, is_synthetic_business_context, is_simulated_mapping, simulated_name","synthetic","Audit flags and display name so synthetic data cannot be mistaken for real.","unused"],
+["bundle product_state","product_id, week_start, 19 state features, ref_price, max_price_52, prev_price, current_price","derived","One row per active product for forecast week 2016-05-21. Price features are left out and filled per candidate price.","support"]];
+function colRows(){const q=($("#cq")?.value||"").toLowerCase();const r=COLS.filter(c=>(S.co=="all"||c[2]==S.co)&&(S.cu=="all"||c[4].startsWith(S.cu))&&(c[0]+c[1]+c[3]).toLowerCase().includes(q));
+$("#ctab").innerHTML=tbl(["Table","Column","Origin","What happens to it","Used as"],r.map(c=>[c[0],"<code>"+c[1]+"</code>","<span class='tag "+({original:"real",derived:"",synthetic:"syn",simulated:"syn"})[c[2]]+"'>"+c[2]+"</span>",c[3],c[4]]));$("#ccount").textContent=r.length+" of "+COLS.length+" column groups"}
+function columns(){S.co=S.co||"all";S.cu=S.cu||"all";const ch=(a,k,v)=>`<button class="chip" data-${a}="${v}" aria-pressed="${S[k]==v}">${v}</button>`;
+return `<div class="card"><h2>How the table shape changes</h2>${tbl(["Stage","Rows × columns","Operation that changed it"],[
+["Raw sales","30,490 × 1,919 (6 ids + 1,913 days)","wide daily table, one row per store-item"],
+["Weekly panel","8,476,220 × 11","days summed to weeks, long format (30,490 series × 278 weeks), prices left-joined"],
+["Clean panel","677,923 × 15","scope filter, drop no-price / partial weeks / short series, add product_id, dept_code, simulated labels"],
+["Feature matrix","654,187 × 40","23 inputs + 1 target + 16 support columns; first 8 weeks of each product lost to price history"],
+["Business context","2,967 × 21","one row per product, synthetic columns"],
+["Bundle product_state","≈2,967 × 25","one forecast-week row per product"]])}
+<p>Of the 40 feature-table columns: <b>23 model inputs</b>, <b>1 target</b> (units), and <b>16 support columns</b> (keys, price, price state and split) that never enter the model.</p></div>
+<div class="card"><h2>Every column, where it starts and where it ends up</h2>
+<div>${["all","original","derived","synthetic","simulated"].map(v=>ch("co","co",v)).join("")}</div><div>${["all","input","target","support","unused"].map(v=>ch("cu","cu",v)).join("")}</div>
+<label>Search<input id="cq" type="search" placeholder="e.g. price, snap, lag" style="width:100%;padding:6px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px"></label><p class="out" id="ccount"></p><div id="ctab"></div>
+<div class="note">Two things to say clearly. First, cat_code is a hash, not the real category, so category-level results (cost ratios, elasticity pooling, category WAPE) are by simulated labels. Second, calendar columns for events, SNAP and month are reduced to counts or recomputed; no raw event names enter the model.</div></div>`}
+
+/* ---------- NOTEBOOK RESULTS ---------- */
+const NB=[
+["01 Acquire and validate","Downloads M5, verifies MD5, builds the weekly panel and checks quality.","Status passed with no errors or warnings. 30,490 series, 3,049 items, 10 stores, 278 weeks (2011-01-29 to 2016-05-21). 1,757,059 rows with no price (pre-launch). Weekly panel 8,476,220 × 11. Zero-sales weeks among priced rows: HOBBIES 29.6%, HOUSEHOLD 26.1%, FOODS 20.1%. Series with ≥1 / ≥3 / ≥5 price changes: 72.8% / 34.5% / 17.0%; by category ≥3 changes is FOODS 47.0%, HOBBIES 25.1%, HOUSEHOLD 22.4%.","The raw previews show why pre-launch rows exist: HOBBIES_1_001’s first sell_price is in week 11325, but the calendar starts at week 11101, so earlier panel rows have units 0 and has_price False. Plots: histogram of price changes per series, share meeting each change threshold by category, size of weekly changes, zero-sales share by category.","Price variation is thin outside FOODS. This single table predicts the weak elasticity result in notebook 05."],
+["02 Clean and explore","Applies scope and quality filters and prints every drop.","8,476,220 → 847,622 (scope) → 686,216 (priced) → 683,167 (full weeks) → 677,923 (≥78 weeks). 2,967 products, 277 weeks, 2011-01-29 to 2016-05-14. Zero-sales share 20.76%. 31.1% of products have ≥3 price changes. Products by simulated category: Household 1,011, Foods 979, Hobbies 977.","The near-equal category counts are a giveaway that labels are hash-assigned: real M5 FOODS is far larger than the other two. Scatter plot of weekly units vs price is titled “association only, not causal”.","Dropping value checks removed nothing (683,167 before and after), so the data was already clean; the big losses are scope and pre-launch weeks."],
+["03 Features and synthetic context","Builds features, splits chronologically and generates the synthetic business columns.","654,187 feature rows: train 405,267, validation 124,306, test 124,614. Splits: train 2011-03-26 to 2014-10-04, validation 2014-10-11 to 2015-07-25, test 2015-08-01 to 2016-05-14. Missing values only in lag_52 (19.96%) and lag_13 (2.27%). Leakage test printed: “No leakage detected”.","677,923 − 654,187 = 23,736 = 8 rows × 2,967 products: the minimum 8 weeks of price history. Example context row: HOBBIES_1_001 reference price 8.26, cost 5.17, inventory 32, competitor 8.79, floor 5.17, ceiling 12.39. Plots: missing share by feature, rows per split, cost ratio by category.","Only the two long-lag features have gaps, and the leakage test is the evidence behind the “no peeking” claim."],
+["04 Demand model training","Trains baseline, XGBoost, LightGBM and compares them.","Best by validation WAPE: lightgbm. Test WAPE: moving average 36.42%, XGBoost 33.81%, LightGBM 33.61%. Test MAE 3.438 and RMSE 7.416 for LightGBM. By category MAE 3.43 / 3.46 / 3.43 (FOODS / HOBBIES / HOUSEHOLD).","Train WAPE (31.15%) is lower than validation (35.08%): mild overfitting, controlled by early stopping at iteration 612. Test is lower than validation because the periods differ, not because of leakage. Plots: WAPE by model and split, category results.","Both boosted models clearly beat the baseline; LightGBM’s edge over XGBoost is tiny."],
+["05 Price elasticity","Estimates elasticity using train plus validation data only.","576 of 2,967 products have sufficient variation. Sources: 418 product_shrunk, 2,549 category_pooled. Confidence: 181 medium, 2,786 low. Median −0.874; FOODS −0.874, HOBBIES −1.086, HOUSEHOLD −0.753. 162 of 576 raw product estimates were positive. Main reason for exclusion: few price changes plus low dispersion (1,648 products).","Category medians are what most products receive, which is why the category table shows beta_category equal to elasticity_final. Plots: histogram of final elasticity, raw vs shrunk, final by category, source mix.","Most products carry a category average, not their own estimate. Elasticity is a stabilising prior, not a per-product truth."],
+["06 Optimise and backtest","Runs static, rule and ML policies over the test weeks, then sensitivity.","Static revenue 3.59M, profit 1.375M; rule 3.76M and 1.374M; ML 4.07M and 1.824M. ML vs static: revenue +13.46%, profit +32.66%. Rule: revenue +4.82%, profit −0.04%. Margin 38.3% / 36.6% / 44.8%. Violations 10,710 / 1,722 / 1,722. Worst sensitivity cell +27.9%.","ML wins by pricing better, not by sacrificing stock: its stockout share (16.95%) is between static (15.54%) and rule (18.51%). The sensitivity figure is a set of heatmaps (cost multiplier vs price-response multiplier, one panel per inventory multiplier).","The conclusion holds in all 27 scenarios, but it is a model estimate, not a measured result."],
+["07 Evaluate and export","Re-fits elasticity on all data and writes the versioned bundle.","Version v20261215050313_412e863, model lightgbm, 2,967 products, forecast week 2016-05-21, best iteration 612. Libraries recorded (Python 3.13, LightGBM 4.6.0, XGBoost 3.4.1). A smoke-test recommendation printed: 2.24 → 2.46 (+9.8%), profit +21.4%, revenue +6.4%, elasticity −0.77 category_pooled low.","A database warning appears and SQLite is used instead; that is the designed fallback, not an error. The docs cite a different earlier version (v20261214122027_38d6ec5), same model family and test WAPE.","If the round trip and smoke test pass, the bundle is safe to copy to the local app."]];
+function notebooks(){S.nb=S.nb||0;const n=NB[S.nb];return `<div class="card"><h2>What each notebook showed</h2><p>Pick a notebook. Numbers are the printed outputs; plots are described from the plotting code (titles and axes), since images are not stored as text.</p>
+<div>${NB.map((x,i)=>`<button class="chip" data-nb="${i}" aria-pressed="${i==S.nb}">${x[0]}</button>`).join("")}</div>
+<h3>${n[0]}</h3><p><b>Purpose:</b> ${n[1]}</p><p><b>Results:</b> ${n[2]}</p><p><b>How to read it:</b> ${n[3]}</p><div class="note"><b>Takeaway:</b> ${n[4]}</div></div>
+<div class="card"><h2>The story across all seven</h2><p>Real price variation is limited (01) → so the cleaned set is smaller but trustworthy (02) → features are leakage-safe (03) → boosted trees beat a naive baseline by about 3 WAPE points (04) → elasticity can only be trusted for about a fifth of products, so category values fill in (05) → constrained optimisation shows a large modelled gain that survives stress tests (06) → everything is packaged for local serving (07).</p></div>`}
+document.addEventListener("click",e=>{const a=e.target.closest("[data-co]"),b=e.target.closest("[data-cu]"),c=e.target.closest("[data-nb]");
+if(a){S.co=a.dataset.co;show("columns")}if(b){S.cu=b.dataset.cu;show("columns")}if(c){S.nb=+c.dataset.nb;show("notebooks")}});
+document.addEventListener("input",e=>{if(e.target.id=="cq")colRows()});
+
+/* ---------- wiring ---------- */
+const VIEWS={overview,data,columns,features,models,elasticity,optimizer,backtest,notebooks,serving,qa};
+function show(id){if(!VIEWS[id])id="overview";S.cur=id;
+$("#tabs").innerHTML=TABS.map(t=>`<button role="tab" data-t="${t[0]}" aria-selected="${t[0]==id}">${t[1]}</button>`).join("");
+$("#main").innerHTML=`<section class="on">${VIEWS[id]()}</section>`;history.replaceState(null,"","#"+id);
+if(id=="overview")stageView();if(id=="columns")colRows();if(id=="features")leak();if(id=="elasticity")elasticityCalc();if(id=="optimizer")optCalc();window.scrollTo({top:0})}
+document.addEventListener("click",e=>{const t=e.target.closest("[data-t]"),f=e.target.closest("#flow button"),g=e.target.closest("#fchips button");
+if(t)show(t.dataset.t);if(f){S.stage=+f.dataset.i;show("overview")}if(g){S.fg=g.dataset.g;show("features")}});
+document.addEventListener("input",e=>{const i=e.target.id||"";if(i=="tw")leak();if(/^e\d$/.test(i))elasticityCalc();if(/^o_/.test(i))optCalc()});
+S.stage=0;S.fg="All";window.addEventListener("hashchange",()=>show(location.hash.slice(1)));
+show(location.hash.slice(1)||"overview");
+</script>
+</body>
+</html>
