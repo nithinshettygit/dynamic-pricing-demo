@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>XGBoost vs LightGBM, explained interactively</title>
+<meta name="claude:search" content="Beginner-friendly interactive guide to gradient boosting with XGBoost and LightGBM. Grow trees level-wise and leaf-wise side by side, see how parameters like learning rate, leaves, min child samples and lambda change overfitting, with a parameter dictionary and tuning recipe.">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f1ea;--panel:#fffdf8;--ink:#1d2433;--mute:#5d6577;--line:#d9d3c4;--acc:#0f766e;--amb:#b45309;--red:#b42318;--code:#efeadd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161f;--panel:#1a2030;--ink:#e8ecf4;--mute:#9ba5b8;--line:#2d3650;--acc:#2dd4bf;--amb:#fbbf24;--red:#f87171;--code:#141a28}}
+:root[data-theme="dark"]{--bg:#12161f;--panel:#1a2030;--ink:#e8ecf4;--mute:#9ba5b8;--line:#2d3650;--acc:#2dd4bf;--amb:#fbbf24;--red:#f87171;--code:#141a28}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 56px);scroll-behavior:smooth}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Public Sans",system-ui,sans-serif}
+.w{max-width:960px;margin:0 auto;padding:0 20px}
+h1{font:700 clamp(30px,5vw,46px)/1.1 Newsreader,Georgia,serif;margin:36px 0 10px}
+h2{font:700 28px/1.15 Newsreader,Georgia,serif;margin:0 0 4px}
+h3{font-size:16px;margin:20px 0 6px}
+section{padding:42px 0 6px;border-top:1px solid var(--line);margin-top:30px}
+.n{font:500 13px "Public Sans";color:var(--acc);letter-spacing:.08em;text-transform:uppercase;margin:0}
+p,li{max-width:72ch}
+nav{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);border-bottom:1px solid var(--line);z-index:5}
+nav .w{display:flex;gap:4px;overflow-x:auto}nav a{color:var(--mute);text-decoration:none;font:500 13px "Public Sans";padding:14px 10px;white-space:nowrap}
+nav a:hover,nav a:focus-visible{color:var(--ink);outline:none;box-shadow:inset 0 -3px var(--acc)}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 18px;margin:14px 0}
+.note{border-left:3px solid var(--amb);padding:6px 14px;background:var(--code);margin:14px 0;font-size:15px}
+pre,code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--code);border-radius:4px}code{padding:1px 5px}pre{padding:12px 14px;overflow-x:auto;line-height:1.5}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);background:var(--code);font-weight:600}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}@media(max-width:760px){.two{grid-template-columns:1fr}}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:2px 18px}
+label{display:block;font-size:13px;color:var(--mute);margin-top:8px}label b{float:right;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+svg text{fill:var(--mute);font:10px "Public Sans"}svg .t{fill:var(--ink)}
+.x{color:var(--amb)}.l{color:var(--acc)}
+footer{padding:30px 0 60px;color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<nav><div class="w"><a href="#a">Idea</a><a href="#b">Differences</a><a href="#c">Grow trees</a><a href="#d">Parameters</a><a href="#e">Learning curves</a><a href="#f">Your project</a><a href="#g">Tuning recipe</a></div></nav>
+<div class="w">
+<h1>XGBoost vs LightGBM, from zero</h1>
+<p>Both are libraries that build the same kind of model: a long list of small decision trees where each tree fixes the mistakes of the ones before it. They differ in <i>how they grow each tree</i> and in the names and meaning of some settings. The two sandboxes below use a real, tiny boosting engine written in this page, so what you see is what the algorithm does.</p>
+
+<section id="a"><p class="n">1 · The shared idea</p><h2>Boosting in one picture</h2>
+<p>Imagine predicting weekly units. Start with the average. Look at where the guess is wrong. Fit a small tree that predicts those errors. Add a fraction of it to the guess. Repeat.</p>
+<pre>prediction₀ = average of y
+repeat M times:
+    error signals  g = (prediction − y)         ← “gradient”, which direction is wrong
+                   h = 1  (or μ for Poisson)    ← “hessian”, how sure we are
+    grow a small tree on g and h
+    prediction ← prediction + learning_rate × tree(x)</pre>
+<p>Every leaf of a tree gets one number, the correction for all rows landing there:</p>
+<pre>leaf value = − Σg / (Σh + λ)                     (λ = lambda, shrinks the value)
+split gain = ½ [ G_L²/(H_L+λ) + G_R²/(H_R+λ) − G²/(H+λ) ] − γ</pre>
+<p>A split is worth making when its <b>gain</b> is positive. That formula is identical in XGBoost and LightGBM. Everything below is about what each library does around it.</p></section>
+
+<section id="b"><p class="n">2 · How they differ</p><h2>Two ways to grow a tree</h2>
+<div class="two"><div class="box"><b class="x">XGBoost: level-wise</b><p>Splits every node on one level before going to the next, so the tree stays balanced. You cap it with <code>max_depth</code>. Depth 3 means up to 8 leaves.</p></div>
+<div class="box"><b class="l">LightGBM: leaf-wise</b><p>Always splits the single leaf that would gain the most, wherever it is. Trees can be lopsided and deep on one side. You cap it with <code>num_leaves</code>.</p></div></div>
+<p>Leaf-wise reaches lower error with the same number of leaves, but a deep, narrow branch can memorise a few rows, so it overfits more easily on small data. That is why LightGBM also needs <code>min_child_samples</code>.</p>
+<div class="sc"><table><tr><th></th><th>XGBoost</th><th>LightGBM</th></tr>
+<tr><td>Default tree growth</td><td>Level-wise (can switch to leaf-wise with <code>grow_policy=lossguide</code>)</td><td>Leaf-wise (can also cap <code>max_depth</code>)</td></tr>
+<tr><td>Size control</td><td><code>max_depth</code></td><td><code>num_leaves</code> (the main one)</td></tr>
+<tr><td>Speed on large data</td><td>Fast with <code>tree_method=hist</code></td><td>Usually faster and lighter on memory: histogram binning plus tricks such as GOSS (keeps big-error rows) and EFB (bundles sparse columns)</td></tr>
+<tr><td>Missing values</td><td>Learns a default direction per split</td><td>Same idea</td></tr>
+<tr><td>Categorical columns</td><td>Supported in recent versions (<code>enable_categorical</code>)</td><td>Built in, no one-hot needed</td></tr>
+<tr><td>Monotone constraints</td><td>Yes</td><td>Yes, with extra methods (basic, intermediate, advanced)</td></tr>
+<tr><td>Typical feel</td><td>Steadier, more conservative</td><td>Faster, a bit more tuning care to avoid overfit</td></tr></table></div>
+<p>In practice, with the same data and good settings the accuracy is usually close. Here: LightGBM 33.61% vs XGBoost 33.81% test WAPE.</p></section>
+
+<section id="c"><p class="n">3 · Sandbox one</p><h2>Grow both trees on the same data</h2>
+<p>40 toy weeks, two features: <b>price</b> (price ratio, lower means a discount) and <b>lag1</b> (last week’s units). One tree is grown on the errors from the average guess (squared loss, so h = 1). Same lambda, gamma and minimum leaf size for both; only the size limit differs. Numbers on boxes: <i>gain</i> and the order the split was made (#1, #2 …).</p>
+<div class="box"><div class="ctl"><label>XGBoost max_depth <b id="v1"></b><input type="range" id="d" min="1" max="5" value="3"></label><label>LightGBM num_leaves <b id="v2"></b><input type="range" id="nl" min="2" max="16" value="8"></label>
+<label>Min leaf size <b id="v3"></b><input type="range" id="ml" min="1" max="10" value="2"></label><label>lambda <b id="v4"></b><input type="range" id="la" min="0" max="20" value="1"></label><label>gamma / min_split_gain <b id="v5"></b><input type="range" id="ga" min="0" max="100" value="0"></label></div>
+<div class="two"><div><p><b class="x">XGBoost (level-wise)</b></p><div id="t1"></div><p id="s1" class="x"></p></div><div><p><b class="l">LightGBM (leaf-wise)</b></p><div id="t2"></div><p id="s2" class="l"></p></div></div></div>
+<h3>What to try</h3><ul><li>Set depth 3 and leaves 8: both can make 8 leaves, but LightGBM may place them unevenly because it chased the biggest gains first.</li><li>Raise <b>min leaf size</b> or <b>gamma</b>: splits disappear, the trees get smaller. That is how you stop a tree from memorising.</li><li>Raise <b>lambda</b>: leaf values shrink toward 0, so each tree makes smaller, safer corrections.</li></ul></section>
+
+<section id="d"><p class="n">4 · The settings</p><h2>Parameter dictionary</h2>
+<p>Same idea, different names. “Raise it” says what happens if you increase the value.</p>
+<div class="sc"><table><tr><th>Idea</th><th>XGBoost</th><th>LightGBM</th><th>Raise it →</th></tr>
+<tr><td>Number of trees</td><td><code>n_estimators</code></td><td><code>n_estimators</code></td><td>More capacity; use early stopping to pick the real number</td></tr>
+<tr><td>Step size per tree</td><td><code>learning_rate</code></td><td><code>learning_rate</code></td><td>Learns faster but rougher; lower values need more trees</td></tr>
+<tr><td>Tree size</td><td><code>max_depth</code></td><td><code>num_leaves</code></td><td>More complex trees, more overfitting</td></tr>
+<tr><td>Minimum evidence per leaf</td><td><code>min_child_weight</code> (sum of hessians)</td><td><code>min_child_samples</code> (row count)</td><td>Simpler, safer trees</td></tr>
+<tr><td>Minimum gain to split</td><td><code>gamma</code></td><td><code>min_split_gain</code></td><td>Fewer splits</td></tr>
+<tr><td>L2 penalty on leaf values</td><td><code>reg_lambda</code></td><td><code>reg_lambda</code></td><td>Smaller corrections, smoother model</td></tr>
+<tr><td>L1 penalty</td><td><code>reg_alpha</code></td><td><code>reg_alpha</code></td><td>Pushes tiny leaf values to zero</td></tr>
+<tr><td>Row sampling per tree</td><td><code>subsample</code></td><td><code>subsample</code> + <code>subsample_freq</code> (must be ≥1 to act)</td><td>Closer to using all rows, less randomness</td></tr>
+<tr><td>Feature sampling per tree</td><td><code>colsample_bytree</code></td><td><code>colsample_bytree</code></td><td>Each tree sees more features</td></tr>
+<tr><td>Stop when no gain</td><td><code>early_stopping_rounds</code></td><td><code>early_stopping</code> callback</td><td>More patience, longer training</td></tr>
+<tr><td>Loss</td><td><code>objective=count:poisson</code></td><td><code>objective=poisson</code></td><td>(a choice, not a dial)</td></tr></table></div>
+<div class="note"><b>One subtle difference:</b> <code>min_child_weight</code> in XGBoost sums <i>hessians</i>. For Poisson loss the hessian of a row is its predicted rate μ, so the limit is in “predicted units”, not rows. LightGBM’s <code>min_child_samples</code> counts rows. Values like 5 and 40 are therefore not directly comparable.</div></section>
+
+<section id="e"><p class="n">5 · Sandbox two</p><h2>Why settings matter: train vs validation error</h2>
+<p>A leaf-wise booster is trained for 150 rounds on 80 toy rows (teal = train error, amber = validation error on 40 held-out rows). Early stopping keeps the round with the lowest validation error. This mirrors what notebook 04 does with 405k rows.</p>
+<div class="box"><div class="ctl"><label>learning_rate <b id="w1"></b><input type="range" id="lr" min="0.02" max="0.5" step="0.01" value="0.3"></label><label>num_leaves <b id="w2"></b><input type="range" id="l2" min="2" max="16" value="12"></label><label>min_child_samples <b id="w3"></b><input type="range" id="m2" min="1" max="20" value="2"></label><label>lambda <b id="w4"></b><input type="range" id="a2" min="0" max="30" value="0"></label><label>early stopping patience <b id="w5"></b><input type="range" id="p2" min="3" max="40" value="15"></label></div>
+<div id="cv"></div><div id="cs"></div></div>
+<h3>What to try</h3><ul><li>Defaults overfit: the amber line turns up while teal keeps falling. The gap is the overfit.</li><li>Lower the learning rate to 0.05: the curve is smoother and the best round comes later.</li><li>Cut <b>num_leaves</b> to 4, or raise <b>min_child_samples</b> to 10 and <b>lambda</b> to 10: the gap shrinks.</li><li>Patience too small can stop before the real minimum on a noisy curve.</li></ul></section>
+
+<section id="f"><p class="n">6 · Your project</p><h2>What was used and why</h2>
+<div class="sc"><table><tr><th>Setting</th><th>XGBoost as run</th><th>LightGBM as run</th><th>Reading</th></tr><tr><td>Trees × step</td><td>1500 × 0.05</td><td>1500 × 0.05</td><td>Early stopping at 50 rounds; LightGBM stopped at 612</td></tr><tr><td>Tree size</td><td>max_depth 6</td><td>num_leaves 63</td><td>Moderately large trees (63 leaves ≈ depth 6 balanced)</td></tr><tr><td>Evidence per leaf</td><td>min_child_weight 5</td><td>min_child_samples 40</td><td>Prevents tiny leaves</td></tr><tr><td>Sampling</td><td>0.8 rows, 0.8 cols</td><td>0.8 rows, 0.8 cols</td><td>Light randomness</td></tr><tr><td>Regularisation</td><td>lambda 1</td><td>lambda 1</td><td>Mild</td></tr></table></div>
+<p>Both use a Poisson loss (sales are non-negative counts with many zeros) and monotone constraints on the three price features, so predicted demand never rises as price rises. LightGBM won on validation WAPE (35.08% vs 35.28%); the gap is small, so it was a pre-set rule plus faster training, not a decisive victory. Train WAPE of about 31% against 35% validation says there is mild overfitting, which is why the tuning ideas below push toward smaller leaves, larger minimums and more regularisation.</p></section>
+
+<section id="g"><p class="n">7 · Tuning recipe</p><h2>What to change, in order</h2>
+<ol><li><b>Fix a lower learning rate</b> (0.03) and a large <code>n_estimators</code> (3000); let early stopping decide the count.</li><li><b>Reduce tree size:</b> LightGBM <code>num_leaves</code> 63 → 31 or 15; XGBoost <code>max_depth</code> 6 → 5 or 4.</li><li><b>Raise minimum evidence:</b> <code>min_child_samples</code> 40 → 100; <code>min_child_weight</code> 5 → 20.</li><li><b>Add regularisation:</b> <code>reg_lambda</code> 1 → 5, <code>reg_alpha</code> 0.5, <code>gamma</code> or <code>min_split_gain</code> 0.1.</li><li><b>Sample columns</b> at 0.7 to de-correlate trees.</li><li>Change <b>one group at a time</b> and compare <i>validation</i> WAPE. A difference under about 0.1 point is noise.</li></ol>
+<table><tr><th>Symptom</th><th>Likely cause</th><th>Fix</th></tr><tr><td>Train much better than validation</td><td>Overfitting</td><td>Fewer leaves or depth, larger min child, more lambda, lower learning rate</td></tr><tr><td>Both errors high and close</td><td>Underfitting</td><td>More leaves or depth, smaller min child, add features</td></tr><tr><td>Best round equals the maximum</td><td>Not converged</td><td>More trees or a higher learning rate</td></tr><tr><td>Validation noisy between runs</td><td>Randomness or small gain</td><td>Fix the seed, compare over several settings</td></tr></table>
+<p>Choosing between the two: try both with comparable settings and keep the one with the lower validation error. LightGBM is a good first choice for large tabular data because it trains faster; XGBoost is a sound, steady alternative. Averaging the two is a further option.</p></section>
+<footer>The sandboxes use toy data and squared loss so the mechanics are visible. The real project uses Poisson loss on 405k rows.</footer>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+let sd=11;const rnd=()=>(sd=sd*16807%2147483647)/2147483647,gs=()=>Math.sqrt(-2*Math.log(rnd()+1e-9))*Math.cos(6.2832*rnd());
+const X=[],Y=[];for(let i=0;i<120;i++){const a=-.3+.6*rnd(),b=2+14*rnd();X.push([a,b]);Y.push(4+.5*b-14*a+(b>10?3:0)+2*gs())}
+const FN=["price","lag1"];
+function best(ix,g,h,o){let G=0,H=0;ix.forEach(i=>{G+=g[i];H+=h[i]});let b=null;
+for(let k=0;k<2;k++){const s=ix.slice().sort((p,q)=>X[p][k]-X[q][k]);let gl=0,hl=0;
+for(let j=0;j<s.length-1;j++){gl+=g[s[j]];hl+=h[s[j]];if(X[s[j]][k]===X[s[j+1]][k])continue;const nl=j+1,nr=s.length-nl;if(nl<o.ml||nr<o.ml)continue;const gr=G-gl,hr=H-hl,gain=.5*(gl*gl/(hl+o.la)+gr*gr/(hr+o.la)-G*G/(H+o.la))-o.ga;
+if(gain>0&&(!b||gain>b.gain))b={k,t:(X[s[j]][k]+X[s[j+1]][k])/2,gain,L:s.slice(0,nl),R:s.slice(nl)}}}return b}
+function grow(ix,g,h,o,mode){const mk=(s,d)=>{let G=0,H=0;s.forEach(i=>{G+=g[i];H+=h[i]});const n={ix:s,val:-G/(H+o.la),d};n.sp=best(s,g,h,o);return n};
+const root=mk(ix,0);let lv=[root],st=0;const ex=n=>{n.kids=[mk(n.sp.L,n.d+1),mk(n.sp.R,n.d+1)];n.step=++st;lv=lv.filter(l=>l!==n).concat(n.kids)};
+if(mode=="level"){for(let d=0;d<o.depth;d++)lv.filter(l=>l.d==d&&l.sp).forEach(ex)}
+else while(lv.length<o.leaves){const c=lv.filter(l=>l.sp).sort((a,b)=>b.sp.gain-a.sp.gain)[0];if(!c)break;ex(c)}
+return root}
+const pr=(n,x)=>{while(n.kids)n=x[n.sp.k]<=n.sp.t?n.kids[0]:n.kids[1];return n.val};
+function draw(root){let c=0;const all=[],ed=[];(function lay(n){all.push(n);if(!n.kids)n.x=c++;else{n.kids.forEach(k=>{ed.push([n,k]);lay(k)});n.x=(n.kids[0].x+n.kids[1].x)/2}})(root);
+const md=Math.max(...all.map(n=>n.d)),W=Math.max(c,1)*72,H=(md+1)*62+6,px=n=>n.x*72+36,py=n=>n.d*62+22;
+return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:${Math.min(H*1.3,330)}px" role="img" aria-label="Decision tree">${ed.map(e=>`<line x1="${px(e[0])}" y1="${py(e[0])+16}" x2="${px(e[1])}" y2="${py(e[1])-16}" stroke="var(--line)" stroke-width="1.5"/>`).join("")}
+${all.map(n=>n.kids?`<rect x="${px(n)-34}" y="${py(n)-16}" width="68" height="32" rx="4" fill="var(--panel)" stroke="var(--ink)"/><text class="t" x="${px(n)}" y="${py(n)-3}" text-anchor="middle">${FN[n.sp.k]} ≤ ${n.sp.t.toFixed(2)}</text><text x="${px(n)}" y="${py(n)+9}" text-anchor="middle">gain ${n.sp.gain.toFixed(0)} · #${n.step}</text>`:`<rect x="${px(n)-30}" y="${py(n)-16}" width="60" height="32" rx="14" fill="var(--code)" stroke="var(--acc)"/><text class="t" x="${px(n)}" y="${py(n)-3}" text-anchor="middle">${n.val>=0?"+":""}${n.val.toFixed(1)}</text><text x="${px(n)}" y="${py(n)+9}" text-anchor="middle">n=${n.ix.length}</text>`).join("")}</svg>`}
+function sandbox1(){const v=i=>+$(i).value,o={depth:v("#d"),leaves:v("#nl"),ml:v("#ml"),la:v("#la"),ga:v("#ga")};["d:1","nl:2","ml:3","la:4","ga:5"].forEach(s=>{const[a,b]=s.split(":");$("#v"+b).textContent=$("#"+a).value});
+const ix=[...Array(40).keys()],m=ix.reduce((a,i)=>a+Y[i],0)/40,g=ix.map(i=>m-Y[i]),h=ix.map(()=>1),mse=t=>(ix.reduce((a,i)=>a+Math.pow(Y[i]-m-pr(t,X[i]),2),0)/40);
+const base=ix.reduce((a,i)=>a+Math.pow(Y[i]-m,2),0)/40;
+[["t1","s1","level"],["t2","s2","leaf"]].forEach(([a,b,mode])=>{const t=grow(ix,g,h,o,mode);let lv=0,dp=0;(function w(n){if(!n.kids)lv++;dp=Math.max(dp,n.d);if(n.kids)n.kids.forEach(w)})(t);
+$("#"+a).innerHTML=draw(t);$("#"+b).textContent=`${lv} leaves, depth ${dp}. Training error after this tree (no shrinkage): ${mse(t).toFixed(2)} (from ${base.toFixed(2)})`})}
+function sandbox2(){const v=i=>+$(i).value,lr=v("#lr"),o={leaves:v("#l2"),ml:v("#m2"),la:v("#a2"),ga:0},pat=v("#p2");["lr:1","l2:2","m2:3","a2:4","p2:5"].forEach(s=>{const[a,b]=s.split(":");$("#w"+b).textContent=$("#"+a).value});
+const tr=[...Array(80).keys()],va=[...Array(40).keys()].map(i=>i+80),h=Array(120).fill(1),F=Array(120).fill(tr.reduce((a,i)=>a+Y[i],0)/80),T=[],V=[],ms=(s)=>s.reduce((a,i)=>a+Math.pow(Y[i]-F[i],2),0)/s.length;
+for(let m=0;m<150;m++){const t=grow(tr,F.map((f,i)=>f-Y[i]),h,o,"leaf");for(let i=0;i<120;i++)F[i]+=lr*pr(t,X[i]);T.push(ms(tr));V.push(ms(va))}
+let bi=0,stop=149;for(let m=0;m<150;m++){if(V[m]<V[bi])bi=m;if(m-bi>=pat){stop=m;break}}
+const ym=Math.max(...T,...V),W=560,H=210,X0=34,xs=i=>X0+i/149*(W-X0-8),ys=u=>H-22-u/ym*(H-36),pl=a=>a.map((u,i)=>xs(i)+","+ys(u)).join(" ");
+$("#cv").innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Train and validation error by round"><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pl(T)}"/><polyline fill="none" stroke="var(--amb)" stroke-width="2" points="${pl(V)}"/><line x1="${xs(bi)}" x2="${xs(bi)}" y1="8" y2="${H-22}" stroke="var(--red)" stroke-dasharray="4"/><line x1="${xs(stop)}" x2="${xs(stop)}" y1="8" y2="${H-22}" stroke="var(--mute)" stroke-dasharray="2"/><text x="${xs(bi)+4}" y="18">best round ${bi+1}</text><text x="${xs(stop)+4}" y="${H-28}">stop ${stop+1}</text><text x="${X0}" y="${H-6}">round 1</text><text x="${W-8}" y="${H-6}" text-anchor="end">150</text><text x="2" y="14">error</text></svg>`;
+const gap=V[bi]-T[bi];$("#cs").innerHTML=`<p><b>Kept model:</b> round ${bi+1}. Validation error ${V[bi].toFixed(2)}, train error ${T[bi].toFixed(2)}, gap ${gap.toFixed(2)}. Last round: validation ${V[149].toFixed(2)} (${V[149]>V[bi]*1.03?"worse: the extra trees overfit":"about the same"}).</p><p>${bi>130?"Best round is near the end: still improving, so add trees or raise the learning rate.":gap>T[bi]*1.5?"Large train/validation gap: overfitting. Try fewer leaves, bigger min_child_samples or more lambda.":"Gap is moderate, a reasonable fit for this toy data."}</p>`}
+document.addEventListener("input",e=>{const i=e.target.id;if(["d","nl","ml","la","ga"].includes(i))sandbox1();if(["lr","l2","m2","a2","p2"].includes(i))sandbox2()});
+sandbox1();sandbox2();
+</script>
+</body>
+</html>

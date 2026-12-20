@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dynamic Pricing: final technical report</title>
+<meta name="claude:search" content="Long-form technical report on an M5 Walmart dynamic pricing project: problem, datasets, features, gradient boosting demand models with a worked example, elasticity shrinkage, constrained price optimiser, backtest results and dashboard walkthrough. Includes small interactive calculators.">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f1ea;--panel:#fffdf8;--ink:#1d2433;--mute:#5d6577;--line:#d9d3c4;--acc:#0f766e;--amb:#b45309;--red:#b42318;--code:#efeadd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161f;--panel:#1a2030;--ink:#e8ecf4;--mute:#9ba5b8;--line:#2d3650;--acc:#2dd4bf;--amb:#fbbf24;--red:#f87171;--code:#141a28}}
+:root[data-theme="dark"]{--bg:#12161f;--panel:#1a2030;--ink:#e8ecf4;--mute:#9ba5b8;--line:#2d3650;--acc:#2dd4bf;--amb:#fbbf24;--red:#f87171;--code:#141a28}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 56px);scroll-behavior:smooth}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Public Sans",system-ui,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:0 20px}
+header{padding:40px 0 10px}
+h1{font:700 clamp(30px,5vw,48px)/1.08 Newsreader,Georgia,serif;margin:0 0 12px}
+h2{font:700 30px/1.15 Newsreader,Georgia,serif;margin:0 0 4px}
+h3{font-size:17px;margin:26px 0 6px}
+.n{font:500 13px "Public Sans";color:var(--acc);letter-spacing:.08em;text-transform:uppercase}
+section{padding:46px 0 10px;border-top:1px solid var(--line);margin-top:34px}
+p,li{max-width:72ch}
+nav{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);border-bottom:1px solid var(--line);z-index:5}
+nav .wrap{display:flex;gap:4px;overflow-x:auto}
+nav a{color:var(--mute);text-decoration:none;font:500 13px "Public Sans";padding:14px 10px;white-space:nowrap}
+nav a:hover,nav a:focus-visible{color:var(--ink);outline:none;box-shadow:inset 0 -3px var(--acc)}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 18px;margin:14px 0}
+.note{border-left:3px solid var(--amb);padding:6px 14px;background:var(--code);margin:14px 0;font-size:15px}
+pre,code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--code);border-radius:4px}
+code{padding:1px 5px}pre{padding:12px 14px;overflow-x:auto;margin:10px 0;line-height:1.5}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600;background:var(--code)}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.st b{display:block;font:700 28px Newsreader,serif}.st span{font-size:13px;color:var(--mute)}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:3px;padding:0 6px;margin-right:4px}.r{color:var(--acc);border-color:var(--acc)}.s{color:var(--amb);border-color:var(--amb)}
+label{display:block;font-size:13px;color:var(--mute);margin-top:8px}label b{float:right;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--acc)}select{width:100%;padding:5px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+.two{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:16px}@media(max-width:720px){.two{grid-template-columns:1fr}}
+svg text{fill:var(--mute);font:11px "Public Sans"}
+details{border-bottom:1px solid var(--line);padding:9px 0}summary{cursor:pointer;font-weight:600}summary:focus-visible{outline:2px solid var(--acc)}
+footer{padding:30px 0 60px;color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a href="#s1">1 Problem</a><a href="#s2">2 Data</a><a href="#s3">3 Features</a><a href="#s4">4 Demand models</a><a href="#s5">5 Elasticity</a><a href="#s6">6 Price decision</a><a href="#s7">7 Dashboard</a><a href="#s8">Limits</a></div></nav>
+<div class="wrap">
+<header>
+<p class="n">Technical report · M5 Walmart · CA_1 store</p>
+<h1>Dynamic pricing: from sales history to a price you can defend</h1>
+<p>Sixty-second version: we forecast weekly units per product, estimate how sensitive demand is to price, then search for the price that maximises expected profit while obeying margin, change-size, competitor and stock rules. A person approves every recommendation; nothing is pushed automatically.</p>
+<div class="g"><div class="box st"><b>2,967</b><span>products</span></div><div class="box st"><b>654,187</b><span>feature rows, 277 weeks</span></div><div class="box st"><b>33.61%</b><span>LightGBM test WAPE (baseline 36.42%)</span></div><div class="box st"><b>+32.7%</b><span>modelled profit vs static prices</span></div></div>
+</header>
+
+<section id="s1"><p class="n">Question 1</p><h2>What problem is being solved?</h2>
+<p>A retailer sets a price per product each week. Too high and units are lost; too low and margin is given away. The task is to pick, for every product and week, the price that maximises profit (or revenue) given what customers are likely to buy, what stock is on hand and what the business allows.</p>
+<h3>The problem as a formula</h3>
+<pre>maximise   profit(p) = (p − cost) × min( D(p), inventory )
+subject to p ≥ cost / (1 − min_margin)            margin floor
+           (1 − max_change)·current ≤ p ≤ (1 + max_change)·current
+           floor ≤ p ≤ ceiling
+           competitor·(1 − band) ≤ p ≤ competitor·(1 + band)</pre>
+<p>Everything in the project exists to supply or solve this: <b>D(p)</b>, demand at price p (demand model and elasticity), the <b>constraints</b> (business rules), and the <b>solver</b> (grid search with SciPy refinement).</p>
+<h3>Why it is hard</h3>
+<ul><li>Demand depends on price, but price moves in the data are mostly promotions, so the price effect is only partly identifiable. Only 34.5% of series have three or more price changes.</li>
+<li>Sales are intermittent: 20.8% of product-weeks are zero.</li>
+<li>There is no ground truth for “what would have sold at another price”, so gains can only be estimated with a model.</li></ul>
+<h3>What the system delivers</h3><p>A recommended price, the allowed range, the binding rule, expected change in revenue and profit, a confidence label on the elasticity used, a plain-English explanation, and a saved pending record for human approval.</p></section>
+
+<section id="s2"><p class="n">Question 2</p><h2>What data, and from where?</h2>
+<p><b>M5 Forecasting</b>, public Walmart data (Zenodo record 12636070, CC BY 4.0, MD5-checked at download). Three files: <code>sales_train_validation.csv</code> (one row per store-item, 1,913 daily unit columns), <code>calendar.csv</code> (dates, week id, events, SNAP flags) and <code>sell_prices.csv</code> (price per store-item-week). Full size: 30,490 series, 3,049 items, 10 stores, 278 weeks.</p>
+<div class="box"><span class="tag r">real</span> units sold, sell price, calendar, events, SNAP, item/department ids<br><span class="tag s">synthetic</span> unit cost, inventory, competitor price, price floor and ceiling (seeded random, prefixed <code>synthetic_</code>)<br><span class="tag s">simulated</span> <code>cat_code</code> and category labels, from a hash, not the true category</div>
+<h3>Scope and cleaning</h3>
+<p>Store CA_1, categories FOODS, HOBBIES, HOUSEHOLD, treated as one online channel. Daily sales are summed to weeks (weekly decisions, less noise). Rows are dropped in this order:</p>
+<table><tr><th>Step</th><th>Rows after</th><th>Reason</th></tr><tr><td>Raw weekly panel</td><td>8,476,220</td><td>30,490 series × 278 weeks</td></tr><tr><td>Scope filter</td><td>847,622</td><td>one store, three categories</td></tr><tr><td>Drop weeks with no price</td><td>686,216</td><td>item not yet sold; that is not zero demand</td></tr><tr><td>Drop partial weeks</td><td>683,167</td><td>fewer than 7 days</td></tr><tr><td>Min 78 weeks per product</td><td>677,923</td><td>enough history for lags and splits</td></tr><tr><td>Need price history</td><td>654,187</td><td>8 weeks × 2,967 products lost to the reference-price window</td></tr></table>
+<h3>Split and synthetic context</h3>
+<p>Chronological, by week: train 2011-03-26 to 2014-10-04 (405,267 rows), validation to 2015-07-25 (124,306), test to 2016-05-14 (124,614). Synthetic values: cost = reference price × U(0.50–0.75) (by category), inventory = max(5, ceil(mean units × U(4,16))), competitor = reference × exp(N(0, 0.06)), floor = cost, ceiling = 1.5 × reference. They are used by the optimiser and backtest only, never as demand-model inputs.</p></section>
+
+<section id="s3"><p class="n">Question 3</p><h2>Which input features, and why only these?</h2>
+<p>The target is weekly <code>units</code>. There are 23 inputs. For week t, every history feature uses data from weeks before t only (<code>shift(1)</code> before any rolling window); the only same-week inputs are the calendar and the candidate price.</p>
+<div class="sc"><table><tr><th>Feature</th><th>Formula</th><th>Why it is there</th></tr>
+<tr><td><code>lag_1, lag_2, lag_3, lag_4</code></td><td>units(t−k)</td><td>Most recent demand is the strongest predictor of next week</td></tr>
+<tr><td><code>lag_8, lag_13</code></td><td>units(t−8), units(t−13)</td><td>Medium-term level, roughly a quarter</td></tr>
+<tr><td><code>lag_52</code></td><td>units(t−52)</td><td>Same week last year; 19.96% missing, left as NaN</td></tr>
+<tr><td><code>roll_mean_4/8/26</code></td><td>mean of shifted units, min 2/3/4 weeks</td><td>Smoothed level at three horizons, less noisy than single lags</td></tr>
+<tr><td><code>roll_std_8</code></td><td>std of shifted units over 8 weeks</td><td>Volatility; lets the model be cautious on erratic items</td></tr>
+<tr><td><code>zero_share_13</code></td><td>share of zero weeks in last 13</td><td>Flags intermittent products</td></tr>
+<tr><td><code>wk_sin, wk_cos</code></td><td>sin/cos(2π·week/52.18)</td><td>Smooth yearly seasonality; week 52 sits beside week 1</td></tr>
+<tr><td><code>month</code></td><td>from week_start</td><td>Coarse seasonality</td></tr>
+<tr><td><code>n_event_days</code></td><td>event days in the week</td><td>Holidays and events lift demand</td></tr>
+<tr><td><code>n_snap_days</code></td><td>SNAP days for the state (CA)</td><td>Food-assistance payout days raise food sales</td></tr>
+<tr><td><code>cat_code, dept_code</code></td><td>simulated category 0–2; department 0–6</td><td>Lets one model share patterns across product groups</td></tr>
+<tr><td><code>log_price_ratio</code></td><td>ln(price) − ln(ref_price)</td><td>Position vs the 26-week median price; the main price signal</td></tr>
+<tr><td><code>log_price_vs_max</code></td><td>ln(price) − ln(max price, 52 wks)</td><td>Depth of discount from the yearly high</td></tr>
+<tr><td><code>log_price_change</code></td><td>ln(price) − ln(previous price)</td><td>Immediate promo effect or reaction to a change</td></tr>
+<tr><td><code>log_ref_price</code></td><td>ln(ref_price)</td><td>Price level of the product (cheap vs expensive item)</td></tr></table></div>
+<p>Price features are logs of ratios so they are scale-free: a 10% cut means the same thing for a $1 and a $10 item, and they link directly to elasticity.</p>
+<h3>Why not more?</h3>
+<ul><li><b>Cost, inventory, competitor price</b> are synthetic. Feeding them in would let the model learn relationships we invented.</li>
+<li><b>Year, store, state</b>: a tree cannot extrapolate a year it has never seen, and there is one store.</li>
+<li><b>Raw event names and weekday</b>: weekly data makes weekday meaningless, and event names are reduced to a count to avoid sparse, rarely seen labels.</li>
+<li><b>Current-week anything else</b> (e.g. that week’s sales) would be leakage.</li></ul>
+<div class="note">Leakage proof: notebook 03 alters future sales and shows the past features do not change (“No leakage detected”).</div></section>
+
+<section id="s4"><p class="n">Question 4</p><h2>The demand model: why boosting, and how it works</h2>
+<h3>Three models, one rule</h3>
+<table><tr><th>Model</th><th>Test WAPE</th><th>Val WAPE</th><th>Test MAE</th><th>Test RMSE</th></tr><tr><td>Moving average (4 weeks)</td><td>36.42%</td><td>39.05%</td><td>3.725</td><td>8.679</td></tr><tr><td>XGBoost</td><td>33.81%</td><td>35.28%</td><td>3.458</td><td>7.495</td></tr><tr><td><b>LightGBM (chosen)</b></td><td><b>33.61%</b></td><td><b>35.08%</b></td><td>3.438</td><td>7.416</td></tr></table>
+<p>The winner is the lowest <b>validation</b> WAPE; test is only reported. LightGBM’s edge over XGBoost is small (0.2 points), so say that honestly. The moving average is a free benchmark: <code>prediction = mean(units of last 4 weeks)</code>. It ignores price, so it cannot answer “what if”.</p>
+<h3>Why boosted trees?</h3>
+<ul><li>Tabular data with lags, interactions (event × category, price × volume) and missing values: trees handle these natively, with no scaling.</li><li>One global model learns across 2,967 products, so thin-history products borrow strength. Per-product ARIMA or Prophet would not, and cannot take price easily.</li><li>Linear models cannot capture non-linear price response and level effects; neural nets need more data and tuning for little gain here.</li><li>Fast on 405k rows and supports monotone constraints, which protect the optimiser.</li></ul>
+<h3>How gradient boosting works</h3>
+<p>Start with a constant guess, then repeatedly add a small tree that corrects the current errors:</p>
+<pre>F₀ = ln(mean units)
+for m = 1 … M:
+    compute gradient gᵢ and hessian hᵢ of the loss at the current prediction
+    fit a small tree to them
+    F_m(x) = F_{m−1}(x) + η · tree_m(x)           η = learning rate
+final demand = exp( F_M(x) )</pre>
+<p><b>Poisson loss</b> (used by both): units are non-negative counts with many zeros, so the model predicts a log-rate and demand is <code>μ = exp(F)</code>, never negative.</p>
+<pre>loss  = μ − y·F          gradient g = μ − y      hessian h = μ
+leaf value = − Σg / (Σh + λ)           (λ = L2 regularisation)
+split gain = ½ [ G_L²/(H_L+λ) + G_R²/(H_R+λ) − G²/(H+λ) ] − γ</pre>
+<p>A split is chosen where gain is highest. LightGBM grows the tree <b>leaf-wise</b> (always splitting the leaf with most gain, limited by <code>num_leaves</code>), XGBoost grows <b>level-wise</b> (limited by <code>max_depth</code>). Early stopping watches validation loss and stops 50 rounds after the last improvement (LightGBM stopped at iteration 612 of 1,500).</p>
+<h3>Monotone price constraints</h3><p>For <code>log_price_ratio</code>, <code>log_price_vs_max</code> and <code>log_price_change</code> the model must never predict higher demand at a higher value. Otherwise the optimiser would find and exploit noisy spots where demand “rises” with price.</p>
+<h3>Worked example you can play with</h3>
+<p>Twelve toy weeks, two features (price ratio, last week’s units). Boosting with depth-1 trees, Poisson loss, and the same monotone rule on price. Move the sliders to see how each round nudges predictions toward the actual units.</p>
+<div class="box"><div class="two"><div><label>Boosting rounds <b id="bR"></b><input type="range" id="br" min="0" max="12" value="3"></label><label>Learning rate η <b id="bL"></b><input type="range" id="bl" min="0.1" max="1" step="0.05" value="0.5"></label></div><div id="bout"></div></div></div>
+<h3>Hyperparameters as run</h3>
+<table><tr><th>Setting</th><th>LightGBM</th><th>XGBoost</th><th>Meaning</th></tr><tr><td>n_estimators</td><td>1500</td><td>1500</td><td>Max trees; early stopping picks the real count</td></tr><tr><td>learning_rate</td><td>0.05</td><td>0.05</td><td>η, size of each correction</td></tr><tr><td>complexity</td><td>num_leaves 63</td><td>max_depth 6</td><td>Tree size</td></tr><tr><td>min leaf</td><td>min_child_samples 40</td><td>min_child_weight 5</td><td>Minimum evidence per leaf</td></tr><tr><td>sampling</td><td>0.8 rows, 0.8 cols</td><td>0.8 rows, 0.8 cols</td><td>Randomness against overfitting</td></tr><tr><td>reg_lambda</td><td>1.0</td><td>1.0</td><td>L2 penalty on leaf values</td></tr></table>
+<h3>Reading the error metrics</h3>
+<pre>MAE  = mean |y − ŷ|          RMSE = √mean (y − ŷ)²          WAPE = Σ|y − ŷ| / Σ y</pre>
+<p>Test WAPE 33.61% means total absolute error is a third of total units; it is volume-weighted, so busy products dominate. Median product-level WAPE is 46.1% because slow, intermittent products are harder. Train WAPE (31.15%) below validation (35.08%) shows mild overfitting, which early stopping limits. Test below validation is a difference in period, not leakage, since test never influenced a choice.</p></section>
+
+<section id="s5"><p class="n">Question 5</p><h2>Elasticity, shrinkage and why they exist</h2>
+<p>The GBM predicts demand, but its price response can be flat or noisy for products with few price changes. Elasticity gives a simple, stable fallback: <code>D(p) = D(current) · (p / current)^ε</code>. An ε of −0.9 means demand falls about 0.9% for a 1% price rise.</p>
+<h3>How it is estimated</h3>
+<ol><li><b>Eligibility</b> per product: ≥30 weeks with sales, ≥3 price changes, log-price std ≥ 0.03. Only 576 products (notebook 05) or 649 (final bundle) pass.</li>
+<li><b>Product regression:</b> <code>ln(units) = α + ε·ln(price) + controls</code> with controls for event days, SNAP days and seasonality, robust (HC1) standard errors.</li>
+<li><b>Category regression</b> pooling all products with product fixed effects (each product demeaned) and a time trend, clustered standard errors.</li>
+<li><b>Shrinkage</b> blends a noisy product estimate toward its category.</li>
+<li><b>Clip</b> to [−6, −0.1]; positive or near-zero slopes are economically implausible and are never used.</li></ol>
+<pre>τ² = max( var(β_product) − mean(se²), 0 )
+w  = τ² / (τ² + se²)
+β_shrunk = w·β_product + (1 − w)·β_category</pre>
+<p><b>Why shrink:</b> a product with only a few price changes yields a wild slope with a big standard error (small w), so the category value dominates. A product with clear variation keeps more of its own. This is the standard empirical-Bayes trade between bias and variance.</p>
+<div class="box"><div class="two"><div><label>Product β <b id="s1v"></b><input type="range" id="sa" min="-4" max="1" step="0.05" value="-2.2"></label><label>Standard error <b id="s2v"></b><input type="range" id="sb" min="0.05" max="2" step="0.05" value="0.8"></label><label>Category β <b id="s3v"></b><input type="range" id="sc" min="-2" max="-0.3" step="0.01" value="-0.92"></label><label>τ² <b id="s4v"></b><input type="range" id="sd" min="0" max="2" step="0.05" value="0.4"></label></div><div id="sout"></div></div></div>
+<h3>Fallback chain and results</h3>
+<table><tr><th>If</th><th>Source label</th><th>Confidence</th></tr><tr><td>shrunk β ≤ −0.1</td><td>product_shrunk</td><td>medium if se ≤ 0.75, else low</td></tr><tr><td>else category β ≤ −0.1</td><td>category_pooled</td><td>low</td></tr><tr><td>else global β ≤ −0.1</td><td>global_pooled</td><td>low</td></tr><tr><td>else</td><td>default −1.2</td><td>very low</td></tr></table>
+<p>Final bundle: 464 products use their own shrunk value, 2,503 use a category value; 234 medium and 2,733 low confidence; median ε = −0.916 (FOODS −0.916, HOBBIES −1.162, HOUSEHOLD −0.775). In notebook 05, 162 of 576 raw estimates were positive, which is why shrinkage and clipping matter.</p>
+<div class="note">This is an association, not a causal effect: M5 price moves are mostly promotions that coincide with events and marketing. The report labels it that way everywhere.</div></section>
+
+<section id="s6"><p class="n">Question 6</p><h2>How the optimiser decides the price</h2>
+<h3>Step 1: the feasible interval</h3>
+<pre>low  = max( cost/(1 − min_margin), current·(1 − max_change), floor, competitor·(1 − band) )
+high = min( current·(1 + max_change), ceiling, competitor·(1 + band) )
+low is rounded up and high rounded down to the $0.01 grid;  feasible if low ≤ high</pre>
+<p>Margin formula: margin = (p − c)/p ≥ m ⇒ p ≥ c/(1 − m). Defaults: margin 15%, change ±10%, competitor band ±15%. Example (FOODS_1_001): current 2.24, cost 1.37, competitor 2.41, ceiling 3.36. Lows: 1.61, 2.02, 1.37, 2.05. Highs: 2.46, 3.36, 2.77. Interval is <b>2.05 to 2.46</b>; the competitor band sets the low end and the 10% rise cap sets the high end.</p>
+<h3>Step 2: demand at any candidate price (hybrid)</h3>
+<p>Probe the GBM at 0.90, 0.95, 1.00, 1.05, 1.10 × current. Then:</p>
+<pre>ml_slope = ( ln q(1.10p) − ln q(0.90p) ) / ln(1.10 / 0.90)
+if ml_slope is NaN or &gt; −0.05  →  use  q(p) = q₀ · (p / current)^ε      (elasticity curve)
+else                             →  use the GBM curve</pre>
+<p>This guards against a model that says “price does not matter” or “demand rises with price”.</p>
+<h3>Step 3: score and search</h3>
+<pre>sold    = min( q(p), inventory )
+profit  = (p − cost) · sold          revenue = p · sold</pre>
+<p>41 evenly spaced prices in [low, high], plus the current price, are scored. The best wins; ties go to the price closest to current, so a price never changes for nothing. For up to 25 products a bounded SciPy minimiser refines around the winner and is kept only if strictly better.</p>
+<h3>Step 4: status and explanation</h3>
+<table><tr><th>Status</th><th>Meaning</th></tr><tr><td>optimized</td><td>a better feasible price was found</td></tr><tr><td>no_improvement / no_change</td><td>current price is already best</td></tr><tr><td>constraint_driven</td><td>current price breaks a rule; the nearest feasible price is chosen</td></tr><tr><td>infeasible_hold</td><td>no price satisfies every rule; hold the current price and report the conflict</td></tr></table>
+<p>The explanation states the action, the expected profit and revenue change, the binding rule (for example “limited by the maximum price-increase limit”), the feasible range, and the elasticity with its source and confidence.</p>
+<h3>Why prices often end at the upper bound</h3>
+<p>With constant elasticity, profit-optimal price is <code>p* = c·ε/(1+ε)</code> when ε &lt; −1. When |ε| ≤ 1 (median here is about −0.9) profit keeps rising with price, so the best feasible answer is the highest allowed price. That is a property of the data and constraints, not evidence customers will accept it.</p>
+<h3>Try it</h3>
+<div class="box"><div class="two"><div id="oin"></div><div><div id="och"></div><div id="oo"></div></div></div></div>
+<h3>Backtest evidence</h3>
+<table><tr><th>Policy</th><th>Revenue</th><th>Profit</th><th>Margin</th><th>Violations</th></tr><tr><td>Static prices</td><td>3.59M</td><td>1.375M</td><td>38.3%</td><td>10,710</td></tr><tr><td>Rule-based</td><td>3.76M</td><td>1.374M</td><td>36.6%</td><td>1,722</td></tr><tr><td>ML-optimised</td><td>4.07M</td><td>1.824M</td><td>44.8%</td><td>1,722</td></tr></table>
+<p>ML vs static: revenue +13.46% (95% CI 12.49 to 14.37), profit +32.66% (31.19 to 33.99). Rule-based raises revenue 4.82% but profit −0.04%, so the gain is not simply “raise prices”. Across 27 sensitivity runs (cost ×0.9–1.1, inventory ×0.5–2, price response ×0.5–1.5) the worst case is +27.9%. This is a model-based counterfactual: the same demand model chooses and scores the prices, so treat it as optimistic and propose an A/B test.</p></section>
+
+<section id="s7"><p class="n">Question 7</p><h2>Explaining the dashboard (dashboard/app.py)</h2>
+<p>A Streamlit app that talks to <code>PricingService</code> (the same logic the FastAPI endpoints use). It loads the model bundle once and never retrains. Flow behind any button: build constraints → pull product state, synthetic context and elasticity → optimiser → explanation → curves → save as pending.</p>
+<details open><summary>Sidebar</summary><p>Category picker, “Reload model artifacts”, history database (SQLite, or PostgreSQL if reachable), active model name and version. Say: this shows exactly which trained bundle is producing every number.</p></details>
+<details open><summary>Overview</summary><p><b>Shows:</b> for a chosen category, N products (10 to 500) evaluated in a batch: how many get a price change, how many have constraint conflicts, and a table of current vs recommended price, profit change, status and binding rule. <b>Say:</b> “this is the portfolio view; it tells a pricing manager where to look first.” <b>Source:</b> <code>PricingService.batch()</code>.</p></details>
+<details open><summary>Pricing simulator</summary><p><b>Shows:</b> choose a product, then edit price, unit cost, inventory, competitor price, margin, change limit, competitor band, objective (profit or revenue) and demand mode. Result: recommendation card, plain-English explanation, and a demand curve with the feasible zone in green and the blocked zones in red. “Save” stores it as pending. <b>Say:</b> “every slider is a business rule, so a manager can ask what happens if the margin floor goes to 20%.” <b>Source:</b> <code>simulate()</code> and the curve builder, 41 points over ±max(max_change, 20%).</p></details>
+<details open><summary>Revenue / profit simulation</summary><p><b>Shows:</b> dollar impact at a glance, revenue-vs-price and profit-vs-price curves, and an expander listing every lower and upper bound candidate and which one binds. <b>Say:</b> “this is the audit trail for why the interval is what it is.”</p></details>
+<details open><summary>Recommendation history</summary><p><b>Shows:</b> saved recommendations with status. A pending one can be approved or rejected with a name and note; the decision records who and when. <b>Say:</b> “human in the loop; approval only writes to history and never changes a price.”</p></details>
+<details open><summary>Model performance</summary><p><b>Shows:</b> train, validation and test MAE, RMSE and WAPE plus the three-policy backtest table. <b>Say:</b> “these are forecast errors at observed prices and a modelled counterfactual, not realised profit.” Product inspector and price-comparison pages exist in code but are commented out.</p></details>
+<h3>Questions to expect on the dashboard</h3>
+<ul><li><b>Where do cost and inventory come from?</b> Synthetic and seeded; replace with real feeds before business use. You can override them in the simulator.</li><li><b>Why does it say infeasible?</b> The rules conflict (for example the margin floor is above the competitor band); loosen one.</li><li><b>Why low confidence?</b> Most products use a category elasticity.</li></ul></section>
+
+<section id="s8"><p class="n">Close</p><h2>Limits and next steps</h2>
+<ul><li>Cost, inventory, competitor price and category labels are synthetic or simulated.</li><li>Elasticity is observational; promotions confound it.</li><li>The backtest is self-consistent and optimistic; cross-product effects (cannibalisation) and competitor reactions are ignored; one store only.</li><li>Next: real cost and stock data, controlled price tests for causal elasticity, cross-price effects, drift monitoring and scheduled retraining.</li></ul>
+<p>If you retrain with tuned settings, update the model numbers in section 4.</p></section>
+<footer>Numbers are from the project’s notebooks 01 to 07, configs/settings.yml and docs/model-conclusions.md.</footer>
+</div>
+
+<script>
+const $=s=>document.querySelector(s),f2=x=>x.toFixed(2);
+/* boosting demo */
+const D=[[-.25,14,18],[-.2,10,15],[-.1,12,13],[0,9,9],[0,6,7],[.05,8,6],[.1,5,4],[.15,11,7],[.2,4,2],[-.15,3,6],[.05,3,3],[.12,7,5]];
+function boost(R,lr){const n=D.length,y=D.map(r=>r[2]);let F=Array(n).fill(Math.log(y.reduce((a,b)=>a+b)/n));const steps=[];
+for(let m=0;m<R;m++){const mu=F.map(Math.exp),g=y.map((v,i)=>v-mu[i]),h=mu;const G=g.reduce((a,b)=>a+b),H=h.reduce((a,b)=>a+b);let best=null;
+for(let k=0;k<2;k++){const vals=[...new Set(D.map(r=>r[k]))].sort((a,b)=>a-b);for(let j=0;j<vals.length-1;j++){const t=(vals[j]+vals[j+1])/2;let gl=0,hl=0;D.forEach((r,i)=>{if(r[k]<=t){gl+=g[i];hl+=h[i]}});const gr=G-gl,hr=H-hl;if(hl<=0||hr<=0)continue;const vl=gl/hl,vr=gr/hr;if(k==0&&vl<vr)continue;const gain=gl*gl/hl+gr*gr/hr-G*G/H;if(!best||gain>best.gain)best={k,t,vl,vr,gain}}}
+if(!best)break;D.forEach((r,i)=>{F[i]+=lr*(r[best.k]<=best.t?best.vl:best.vr)});steps.push(best)}
+return{F,steps}}
+function drawB(){const R=+$("#br").value,lr=+$("#bl").value;$("#bR").textContent=R;$("#bL").textContent=lr.toFixed(2);const r=boost(R,lr),F0=boost(0,lr).F;
+const mae=F=>D.reduce((a,x,i)=>a+Math.abs(x[2]-Math.exp(F[i])),0)/D.length;
+$("#bout").innerHTML=`<div class="sc"><table><tr><th>price ratio</th><th>last wk</th><th>actual</th><th>start guess</th><th>after ${R}</th></tr>${D.map((x,i)=>`<tr><td>${x[0]}</td><td>${x[1]}</td><td>${x[2]}</td><td>${f2(Math.exp(F0[i]))}</td><td><b>${f2(Math.exp(r.F[i]))}</b></td></tr>`).join("")}</table></div><p>Mean absolute error: ${f2(mae(F0))} → <b>${f2(mae(r.F))}</b></p><pre>${r.steps.map((s,i)=>`tree ${i+1}: if ${s.k?"last_week":"price_ratio"} ≤ ${f2(s.t)}  add ${(lr*s.vl).toFixed(3)} else add ${(lr*s.vr).toFixed(3)}  (log scale)`).join("\n")||"no trees yet: every row gets exp(F₀) = the mean"}</pre><p>Each tree adds to the log-rate; the prediction is exp of the running total. Price splits always lower the prediction for the higher-price side (monotone rule).</p>`}
+/* shrinkage */
+function drawS(){const g=i=>+$("#s"+"abcd"[i]).value;const[b,se,bc,t2]=[0,1,2,3].map(g);["1","2","3","4"].forEach((k,i)=>$("#s"+k+"v").textContent=g(i).toFixed(2));
+const w=t2>0?t2/(t2+se*se):0,bs=w*b+(1-w)*bc;$("#sout").innerHTML=`<p>Weight on product data w = <b>${w.toFixed(2)}</b></p><p>Shrunk β = <b>${bs.toFixed(3)}</b>${bs>-.1?" (above −0.1, so the category value is used instead)":""}</p><p>${w<.3?"The product estimate is noisy, so the category dominates.":"Enough signal: the product keeps much of its own estimate."}</p><pre>w = ${t2.toFixed(2)} / (${t2.toFixed(2)} + ${(se*se).toFixed(2)}) = ${w.toFixed(2)}
+β = ${w.toFixed(2)}·(${b.toFixed(2)}) + ${(1-w).toFixed(2)}·(${bc.toFixed(2)})</pre>`}
+/* optimiser */
+const P={cur:[2.24,1,10,.01,"Current price"],cost:[1.37,.3,8,.01,"Unit cost"],comp:[2.41,1,10,.01,"Competitor price"],inv:[80,2,300,1,"Inventory"],q0:[12,1,150,1,"Forecast units at current"],eps:[-.77,-3,-.1,.01,"Elasticity ε"],mm:[.15,0,.6,.01,"Min margin"],mc:[.1,.01,.5,.01,"Max price change"],band:[.15,0,.4,.01,"Competitor band"]};
+$("#oin").innerHTML=Object.entries(P).map(([k,v])=>`<label>${v[4]} <b id="ov_${k}"></b><input type="range" id="o_${k}" min="${v[1]}" max="${v[2]}" step="${v[3]}" value="${v[0]}"></label>`).join("")+`<label>Objective<select id="o_obj"><option>profit</option><option>revenue</option></select></label>`;
+function drawO(){const o={};for(const k in P){o[k]=+$("#o_"+k).value;$("#ov_"+k).textContent=o[k].toFixed(P[k][3]==1?0:2)}o.obj=$("#o_obj").value;const floor=o.cost,ceil=o.comp*1.4+o.cur*.4;
+const L=[["min_margin",o.cost/(1-o.mm)],["max_decrease",o.cur*(1-o.mc)],["floor",floor],["competitor_band",o.comp*(1-o.band)]],H=[["max_increase",o.cur*(1+o.mc)],["ceiling",ceil],["competitor_band",o.comp*(1+o.band)]];
+const lb=L.reduce((a,b)=>b[1]>a[1]?b:a),hb=H.reduce((a,b)=>b[1]<a[1]?b:a),lo=Math.ceil(lb[1]*100-1e-6)/100,hi=Math.floor(hb[1]*100+1e-6)/100,ok=lo<=hi;
+const q=p=>o.q0*Math.pow(p/o.cur,o.eps),v=p=>{const s=Math.min(q(p),o.inv);return o.obj=="profit"?(p-o.cost)*s:p*s};
+let best=o.cur,st="infeasible_hold";if(ok){const c=[];for(let i=0;i<41;i++)c.push(Math.round((lo+(hi-lo)*i/40)*100)/100);const inb=o.cur>=lo&&o.cur<=hi;c.push(inb?o.cur:lo);const bv=Math.max(...c.map(v));best=c.filter(p=>v(p)>=bv-1e-9).reduce((a,b)=>Math.abs(b-o.cur)<Math.abs(a-o.cur)?b:a);st=!inb?"constraint_driven":v(best)>v(o.cur)+1e-9?"optimized":"no_improvement"}
+const W=520,Ht=200,x0=o.cur*.75,x1=o.cur*1.25,pts=[];for(let i=0;i<=50;i++){const p=x0+(x1-x0)*i/50;pts.push([p,v(p)])}const ym=Math.max(...pts.map(a=>a[1]),1e-6),yn=Math.min(...pts.map(a=>a[1]),0),X=p=>20+(p-x0)/(x1-x0)*(W-30),Y=u=>Ht-20-(u-yn)/(ym-yn||1)*(Ht-36);
+$("#och").innerHTML=`<svg viewBox="0 0 ${W} ${Ht}" width="100%" role="img" aria-label="Expected ${o.obj} by price">${ok?`<rect x="${X(Math.max(lo,x0))}" y="8" width="${Math.max(X(Math.min(hi,x1))-X(Math.max(lo,x0)),1)}" height="${Ht-28}" fill="var(--acc)" opacity=".15"/>`:""}<polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${pts.map(a=>X(a[0])+","+Y(a[1])).join(" ")}"/><line x1="${X(o.cur)}" x2="${X(o.cur)}" y1="8" y2="${Ht-20}" stroke="var(--amb)" stroke-dasharray="4"/><line x1="${X(best)}" x2="${X(best)}" y1="8" y2="${Ht-20}" stroke="var(--red)"/><text x="${X(o.cur)-3}" y="18" text-anchor="end">current ${f2(o.cur)}</text><text x="${X(best)+3}" y="18">pick ${f2(best)}</text></svg>`;
+const pr=p=>(p-o.cost)*Math.min(q(p),o.inv),ch=(a,b)=>b?((a-b)/Math.abs(b)*100).toFixed(1)+"%":"n/a";
+$("#oo").innerHTML=ok?`<p><b>Range:</b> ${f2(lo)} to ${f2(hi)} (low set by <code>${lb[0]}</code>, high by <code>${hb[0]}</code>)</p><p><b>Pick:</b> ${f2(best)} (${ch(best,o.cur)}), status <code>${st}</code></p><p><b>Profit:</b> ${f2(pr(o.cur))} → ${f2(pr(best))} (${ch(pr(best),pr(o.cur))})</p>`:`<p><b>No feasible price:</b> ${lb[0]} needs ${f2(lb[1])} but ${hb[0]} allows only ${f2(hb[1])}. Status <code>infeasible_hold</code>: current price kept, conflict reported.</p>`}
+document.addEventListener("input",e=>{const i=e.target.id||"";if(i=="br"||i=="bl")drawB();if(/^s[abcd]$/.test(i))drawS();if(i.startsWith("o_"))drawO()});
+drawB();drawS();drawO();
+</script>
+</body>
+</html>
