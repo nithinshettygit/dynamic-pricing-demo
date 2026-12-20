@@ -61,27 +61,56 @@ synthetic_context:
   price_floor_cost_mult: 1.0
 
 # ---- Phase 4: demand models -----------------------------------------------
+# models:
+#   early_stopping_rounds: 50
+#   use_gpu: false                   # XGBoost only; CPU is fine
+#   monotone_price_constraints: true # demand non-increasing in price features
+#   xgboost:
+#     n_estimators: 1500
+#     learning_rate: 0.05
+#     max_depth: 6
+#     min_child_weight: 5
+#     subsample: 0.8
+#     colsample_bytree: 0.8
+#     reg_lambda: 1.0
+#   lightgbm:
+#     n_estimators: 1500
+#     learning_rate: 0.05
+#     num_leaves: 63
+#     min_child_samples: 40
+#     subsample: 0.8
+#     subsample_freq: 1
+#     colsample_bytree: 0.8
+#     reg_lambda: 1.0
+
+# ---- Phase 4: demand models -----------------------------------------------
 models:
-  early_stopping_rounds: 50
-  use_gpu: false                   # XGBoost only; CPU is fine
-  monotone_price_constraints: true # demand non-increasing in price features
+  early_stopping_rounds: 100        # was 50; needed because the learning rate is lower
+  use_gpu: false
+  monotone_price_constraints: true
   xgboost:
-    n_estimators: 1500
-    learning_rate: 0.05
-    max_depth: 6
-    min_child_weight: 5
+    n_estimators: 3000              # early stopping chooses the real count
+    learning_rate: 0.03
+    max_depth: 5                    # was 6
+    min_child_weight: 20            # was 5; large helps with the many low-volume products
+    gamma: 0.1                      # minimum gain to split
     subsample: 0.8
-    colsample_bytree: 0.8
-    reg_lambda: 1.0
+    colsample_bytree: 0.7
+    colsample_bylevel: 0.8
+    reg_lambda: 5.0
+    reg_alpha: 0.5
   lightgbm:
-    n_estimators: 1500
-    learning_rate: 0.05
-    num_leaves: 63
-    min_child_samples: 40
+    n_estimators: 3000
+    learning_rate: 0.03
+    num_leaves: 31                  # was 63
+    min_child_samples: 100          # was 40
+    min_split_gain: 0.0
     subsample: 0.8
     subsample_freq: 1
-    colsample_bytree: 0.8
-    reg_lambda: 1.0
+    colsample_bytree: 0.7
+    reg_lambda: 5.0
+    reg_alpha: 0.5
+    monotone_constraints_method: intermediate   # less restrictive than the default "basic"
 
 # ---- Phase 5: elasticity (observational association, NOT causal) ----------
 elasticity:
