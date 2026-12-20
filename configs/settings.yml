@@ -22,7 +22,8 @@ datasets:
     md5: 86f57416a314197f40a17cc6fc60cbb4
     doi: 10.5281/zenodo.12636070
     license: CC BY 4.0 (Zenodo record; confirm against original competition rules)
-    sales_file_preference: [sales_train_evaluation.csv, sales_train_validation.csv]
+    sales_file_preference: [sales_train_validation.csv]
+    # sales_file_preference: [sales_train_evaluation.csv, sales_train_validation.csv]
     currency: USD
 validation_m5:
   min_series: 30000
